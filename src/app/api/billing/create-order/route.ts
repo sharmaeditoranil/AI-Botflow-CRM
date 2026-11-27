@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { calculateGst } from '@/lib/billing/gst';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdminClient } from '@supabase/supabase-js';
 import { createRazorpayOrder, getRazorpayCredentials } from '@/lib/billing/razorpay';
@@ -80,11 +81,8 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // Calculate 18% GST
-  const taxableAmount = price;
-  const gstRate = 18;
-  const gstAmount = Math.round(taxableAmount * (gstRate / 100));
-  const totalAmount = taxableAmount + gstAmount;
+  // 18% GST to the paisa (₹7 → ₹1.26), never rounded to whole rupees.
+  const { taxable: taxableAmount, gst: gstAmount, total: totalAmount } = calculateGst(price);
 
   // If price is 0 (e.g. Trial or full coupon), activate immediately without Razorpay
   if (totalAmount <= 0) {

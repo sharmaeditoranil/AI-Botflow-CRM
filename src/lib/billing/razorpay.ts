@@ -79,6 +79,28 @@ export async function createRazorpayOrder(params: {
 /**
  * Verifies Razorpay client payment signature using HMAC SHA256.
  */
+/**
+ * The order as Razorpay holds it — its amount and the notes our server
+ * wrote at creation (taxable / GST / total). Invoices are built from
+ * this, not from figures the browser sends back.
+ */
+export async function fetchRazorpayOrder(
+  orderId: string,
+): Promise<{ amount: number; amount_paid: number; notes: Record<string, string> } | null> {
+  const { keyId, keySecret } = await getRazorpayCredentials();
+  if (!keyId || !keySecret || !/^order_[A-Za-z0-9]+$/.test(orderId)) return null;
+  try {
+    const res = await fetch(`https://api.razorpay.com/v1/orders/${orderId}`, {
+      headers: { Authorization: 'Basic ' + Buffer.from(`${keyId}:${keySecret}`).toString('base64') },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return { amount: Number(data.amount) || 0, amount_paid: Number(data.amount_paid) || 0, notes: data.notes || {} };
+  } catch {
+    return null;
+  }
+}
+
 export function verifyRazorpayPaymentSignature(params: {
   orderId: string;
   paymentId: string;

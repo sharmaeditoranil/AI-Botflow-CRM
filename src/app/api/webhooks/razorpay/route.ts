@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { invoiceFigures } from '@/lib/billing/gst';
 import { createClient as createAdminClient } from '@supabase/supabase-js';
 import {
   getRazorpayCredentials,
@@ -102,14 +103,36 @@ export async function POST(req: NextRequest) {
         })
         .eq('id', accountId);
 
-      await adminSupabase.from('invoices').insert({
-        account_id: accountId,
-        amount: (payment.amount || 0) / 100,
-        currency: payment.currency || 'INR',
-        status: 'paid',
-        gateway_payment_id: payment.id,
-        gateway_invoice_id: payment.order_id,
-      });
+      // verify-payment usually records this invoice first — don't add a
+      // second one for the same payment.
+      const { data: existingInvoice } = await adminSupabase
+        .from('invoices')
+        .select('id')
+        .eq('gateway_payment_id', payment.id)
+        .limit(1)
+        .maybeSingle();
+      if (!existingInvoice) {
+        const figures = invoiceFigures(
+          (payment.amount || 0) / 100,
+          notes.taxableAmount ? Number(notes.taxableAmount) : null,
+          notes.gstAmount ? Number(notes.gstAmount) : null,
+        );
+        await adminSupabase.from('invoices').insert({
+          account_id: accountId,
+          amount: figures.total,
+          currency: payment.currency || 'INR',
+          status: 'paid',
+          gateway_payment_id: payment.id,
+          gateway_invoice_id: payment.order_id,
+          taxable_amount: figures.taxable,
+          gst_rate: figures.rate,
+          gst_amount: figures.gst,
+          business_name: notes.businessName || null,
+          gst_number: notes.gstNumber || null,
+          billing_address: notes.billingAddress || null,
+          billing_state: notes.billingState || null,
+        });
+      }
     }
 
     // 2. Dispatch to customer-facing WhatsApp Webhook Bots and Automations

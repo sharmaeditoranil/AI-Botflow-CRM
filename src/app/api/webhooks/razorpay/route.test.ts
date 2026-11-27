@@ -18,6 +18,7 @@ vi.mock('@supabase/supabase-js', () => ({
         eq: () => chain,
         gte: () => chain,
         limit: () => chain,
+        maybeSingle: () => Promise.resolve({ data: null, error: null }),
         update: (values: Record<string, unknown>) => ({
           eq: (_col: string, id: unknown) => {
             if (table === 'accounts') h.accountUpdates.push({ values, id })

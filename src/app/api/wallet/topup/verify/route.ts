@@ -2,10 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdminClient } from '@supabase/supabase-js';
 import {
+  fetchRazorpayOrder,
   getRazorpayCredentials,
   verifyRazorpayPaymentSignature,
 } from '@/lib/billing/razorpay';
 import { creditWalletBalance } from '@/lib/billing/wallet';
+import { GST_RATE, roundPaise } from '@/lib/billing/gst';
 
 function getAdminSupabase() {
   return createAdminClient(
@@ -36,20 +38,9 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const {
-      razorpay_order_id,
-      razorpay_payment_id,
-      razorpay_signature,
-      topupAmount,
-      taxableAmount,
-      gstAmount,
-      businessName = '',
-      gstNumber = '',
-      billingAddress = '',
-      billingState = '',
-    } = body;
+    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = body;
 
-    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature || !topupAmount) {
+    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
       return NextResponse.json({ error: 'Missing payment verification details.' }, { status: 400 });
     }
 
@@ -69,8 +60,45 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Payment signature verification failed.' }, { status: 400 });
     }
 
-    const creditAmount = Number(topupAmount);
+    // Credit what the order was for — read from Razorpay, never from the
+    // request (which could claim any amount).
+    const order = await fetchRazorpayOrder(razorpay_order_id);
+    if (!order) {
+      return NextResponse.json(
+        { error: 'Could not confirm the order with Razorpay. Your payment is safe — please retry in a minute.' },
+        { status: 503 },
+      );
+    }
+    const notes = order.notes;
+    if (notes.accountId !== profile.account_id || notes.purpose !== 'wallet_topup') {
+      return NextResponse.json({ error: 'This order does not belong to your account.' }, { status: 400 });
+    }
     const accountId = profile.account_id;
+
+    // One payment credits the wallet once (a repeated verify is a no-op).
+    const adminDb = getAdminSupabase();
+    const { data: alreadyCredited } = await adminDb
+      .from('wallet_transactions')
+      .select('id')
+      .eq('account_id', accountId)
+      .eq('reference_id', razorpay_payment_id)
+      .limit(1)
+      .maybeSingle();
+    if (alreadyCredited) {
+      return NextResponse.json({ success: true, alreadyCredited: true });
+    }
+
+    const totalPaid = roundPaise(order.amount / 100);
+    const noteTopup = Number(notes.topupAmount);
+    const creditAmount = Number.isFinite(noteTopup) && noteTopup > 0
+      ? roundPaise(noteTopup)
+      : roundPaise(totalPaid / (1 + GST_RATE / 100));
+    const taxableAmount = creditAmount;
+    const gstAmount = roundPaise(totalPaid - taxableAmount);
+    const businessName = notes.businessName || '';
+    const gstNumber = notes.gstNumber || '';
+    const billingAddress = notes.billingAddress || '';
+    const billingState = notes.billingState || '';
 
     // 1. Credit wallet balance
     const creditResult = await creditWalletBalance({
@@ -99,7 +127,6 @@ export async function POST(req: NextRequest) {
     const now = new Date();
     const invoiceNumber = `WAL-${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${Math.floor(1000 + Math.random() * 9000)}`;
 
-    const totalPaid = (taxableAmount || creditAmount) + (gstAmount || Math.round(creditAmount * 0.18));
 
     try {
       await adminSupabase.from('invoices').insert({
@@ -111,9 +138,9 @@ export async function POST(req: NextRequest) {
         gateway_payment_id: razorpay_payment_id,
         gateway_invoice_id: razorpay_order_id,
         invoice_number: invoiceNumber,
-        taxable_amount: taxableAmount || creditAmount,
-        gst_rate: 18,
-        gst_amount: gstAmount || Math.round(creditAmount * 0.18),
+        taxable_amount: taxableAmount,
+        gst_rate: GST_RATE,
+        gst_amount: gstAmount,
         business_name: businessName || null,
         gst_number: gstNumber || null,
         billing_address: billingAddress || null,

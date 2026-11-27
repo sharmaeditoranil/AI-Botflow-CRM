@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { GST_RATE, roundPaise } from '@/lib/billing/gst';
 import { createClient as createAdminClient } from '@supabase/supabase-js';
 import {
+  fetchRazorpayOrder,
   getRazorpayCredentials,
   verifyRazorpayPaymentSignature,
 } from '@/lib/billing/razorpay';
@@ -34,16 +36,9 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json();
-  const {
-    razorpay_order_id,
-    razorpay_payment_id,
-    razorpay_signature,
-    planId,
-    billingCycle = 'monthly',
-    amount,
-  } = body;
+  const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = body;
 
-  if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature || !planId) {
+  if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
     return NextResponse.json({ error: 'Missing required payment verification parameters.' }, { status: 400 });
   }
 
@@ -65,25 +60,41 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Payment signature verification failed.' }, { status: 400 });
   }
 
+  // Plan, cycle and amounts come from the order our server created — never
+  // from the browser (which could claim a bigger plan or other figures).
+  const order = await fetchRazorpayOrder(razorpay_order_id);
+  if (!order) {
+    return NextResponse.json(
+      { error: 'Could not confirm the order with Razorpay. Your payment is safe — please retry in a minute.' },
+      { status: 503 },
+    );
+  }
+  const notes = order.notes;
+  if (notes.accountId !== profile.account_id || !notes.planId) {
+    return NextResponse.json({ error: 'This order does not belong to your account.' }, { status: 400 });
+  }
+  const planId = notes.planId;
+  const billingCycle = notes.billingCycle === 'yearly' ? 'yearly' : 'monthly';
+  const businessName = notes.businessName || '';
+  const gstNumber = notes.gstNumber || '';
+  const billingAddress = notes.billingAddress || '';
+  const billingState = notes.billingState || '';
+  const couponCode = notes.couponCode || '';
+  const gstRate = GST_RATE;
+
   const adminSupabase = getAdminSupabase();
   const now = new Date();
   const periodEnd = new Date(now);
   periodEnd.setDate(periodEnd.getDate() + (billingCycle === 'yearly' ? 365 : 30));
 
-  const {
-    businessName = '',
-    gstNumber = '',
-    billingAddress = '',
-    billingState = '',
-    taxableAmount,
-    gstAmount,
-    gstRate = 18,
-    couponCode = '',
-  } = body;
-
-  const totalPaid = amount ? amount / 100 : 0;
-  const calculatedTaxable = taxableAmount !== undefined ? taxableAmount : Math.round((totalPaid / 1.18) * 100) / 100;
-  const calculatedGst = gstAmount !== undefined ? gstAmount : Math.round((totalPaid - calculatedTaxable) * 100) / 100;
+  // Invoice figures to the paisa: as recorded on the order, else derived
+  // from the amount Razorpay actually charged.
+  const totalPaid = roundPaise(order.amount / 100);
+  const noteTaxable = Number(notes.taxableAmount);
+  const calculatedTaxable = Number.isFinite(noteTaxable) && notes.taxableAmount
+    ? roundPaise(noteTaxable)
+    : roundPaise(totalPaid / (1 + GST_RATE / 100));
+  const calculatedGst = roundPaise(totalPaid - calculatedTaxable);
 
   const invoiceNumber = `INV-${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${Math.floor(1000 + Math.random() * 9000)}`;
 
@@ -191,9 +202,22 @@ export async function POST(req: NextRequest) {
     billing_state: billingState || null,
   };
 
+  // The Razorpay webhook may have recorded this payment already: complete
+  // that invoice with the GST details instead of adding a duplicate.
+  const { data: existingInvoice } = await adminSupabase
+    .from('invoices')
+    .select('id')
+    .eq('gateway_payment_id', razorpay_payment_id)
+    .limit(1)
+    .maybeSingle();
+
   // Safe insert in case columns are not yet migrated
   try {
-    await adminSupabase.from('invoices').insert(invoiceData);
+    if (existingInvoice) {
+      await adminSupabase.from('invoices').update(invoiceData).eq('id', existingInvoice.id);
+    } else {
+      await adminSupabase.from('invoices').insert(invoiceData);
+    }
   } catch (invErr) {
     console.warn('Fallback invoice insert without extended columns:', invErr);
     await adminSupabase.from('invoices').insert({

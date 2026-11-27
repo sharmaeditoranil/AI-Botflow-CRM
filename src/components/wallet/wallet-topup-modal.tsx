@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { calculateGst } from '@/lib/billing/gst';
 import { toast } from 'sonner';
 import {
   Wallet,
@@ -67,8 +68,7 @@ export function WalletTopupModal({
   const [billingState, setBillingState] = useState('');
 
   const finalAmount = customAmount ? Number(customAmount) || 0 : selectedAmount;
-  const gstAmount = Math.round(finalAmount * 0.18);
-  const totalPayable = finalAmount + gstAmount;
+  const { gst: gstAmount, total: totalPayable } = calculateGst(finalAmount);
 
   const marketingRate = activeRates.marketing || 0.85;
   const utilityRate = activeRates.utility || 0.15;

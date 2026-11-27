@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { calculateGst } from '@/lib/billing/gst';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdminClient } from '@supabase/supabase-js';
 import { createRazorpayOrder, getRazorpayCredentials } from '@/lib/billing/razorpay';
@@ -49,10 +50,7 @@ export async function POST(req: NextRequest) {
     const { gstNumber = '', businessName = '', billingAddress = '', billingState = '' } = body;
 
     // 18% GST calculation on recharge
-    const taxableAmount = topupAmount;
-    const gstRate = 18;
-    const gstAmount = Math.round(taxableAmount * (gstRate / 100));
-    const totalPayable = taxableAmount + gstAmount;
+    const { taxable: taxableAmount, gst: gstAmount, total: totalPayable } = calculateGst(topupAmount);
 
     const { keyId } = await getRazorpayCredentials();
     if (!keyId) {

@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { formatLimit, isUnlimited } from '@/lib/billing/unlimited';
+import { calculateGst, formatInr, invoiceFigures } from '@/lib/billing/gst';
 import { toast } from 'sonner';
 import {
   CreditCard,
@@ -463,7 +465,7 @@ export function BillingPanel() {
                 const usedC = usage?.contacts || 0;
                 const maxC = currentPlan?.max_contacts || 100;
                 const remC = Math.max(0, maxC - usedC);
-                const pctC = getPercent(usedC, maxC);
+                const pctC = isUnlimited(maxC) ? 0 : getPercent(usedC, maxC);
                 return (
                   <div className="rounded-xl border border-border bg-muted/30 p-4 transition-colors hover:bg-muted/40">
                     <div className="flex items-center justify-between text-xs">
@@ -471,7 +473,7 @@ export function BillingPanel() {
                         <Users className="h-4 w-4 text-primary" /> Active Contacts
                       </span>
                       <span className="font-semibold text-muted-foreground">
-                        {usedC.toLocaleString('en-IN')} / {maxC.toLocaleString('en-IN')}
+                        {usedC.toLocaleString('en-IN')} / {formatLimit(maxC)}
                       </span>
                     </div>
                     <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-muted">
@@ -481,8 +483,8 @@ export function BillingPanel() {
                       />
                     </div>
                     <div className="mt-2 flex items-center justify-between text-[11px] text-muted-foreground">
-                      <span>Used: <strong className="text-foreground">{usedC.toLocaleString('en-IN')}</strong> ({pctC}%)</span>
-                      <span className="text-emerald-500 font-semibold">Left: {remC.toLocaleString('en-IN')}</span>
+                      <span>Used: <strong className="text-foreground">{usedC.toLocaleString('en-IN')}</strong> {isUnlimited(maxC) ? '' : `(${pctC}%)`}</span>
+                      <span className="text-emerald-500 font-semibold">Left: {isUnlimited(maxC) ? 'Unlimited' : remC.toLocaleString('en-IN')}</span>
                     </div>
                   </div>
                 );
@@ -493,7 +495,7 @@ export function BillingPanel() {
                 const usedB = usage?.broadcasts_month || 0;
                 const maxB = currentPlan?.max_broadcasts_monthly || 100;
                 const remB = Math.max(0, maxB - usedB);
-                const pctB = getPercent(usedB, maxB);
+                const pctB = isUnlimited(maxB) ? 0 : getPercent(usedB, maxB);
                 return (
                   <div className="rounded-xl border border-border bg-muted/30 p-4 transition-colors hover:bg-muted/40">
                     <div className="flex items-center justify-between text-xs">
@@ -501,7 +503,7 @@ export function BillingPanel() {
                         <Radio className="h-4 w-4 text-primary" /> Monthly Broadcasts
                       </span>
                       <span className="font-semibold text-muted-foreground">
-                        {usedB.toLocaleString('en-IN')} / {maxB.toLocaleString('en-IN')}
+                        {usedB.toLocaleString('en-IN')} / {formatLimit(maxB)}
                       </span>
                     </div>
                     <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-muted">
@@ -511,8 +513,8 @@ export function BillingPanel() {
                       />
                     </div>
                     <div className="mt-2 flex items-center justify-between text-[11px] text-muted-foreground">
-                      <span>Used: <strong className="text-foreground">{usedB.toLocaleString('en-IN')}</strong> ({pctB}%)</span>
-                      <span className="text-emerald-500 font-semibold">Left: {remB.toLocaleString('en-IN')}</span>
+                      <span>Used: <strong className="text-foreground">{usedB.toLocaleString('en-IN')}</strong> {isUnlimited(maxB) ? '' : `(${pctB}%)`}</span>
+                      <span className="text-emerald-500 font-semibold">Left: {isUnlimited(maxB) ? 'Unlimited' : remB.toLocaleString('en-IN')}</span>
                     </div>
                   </div>
                 );
@@ -523,7 +525,7 @@ export function BillingPanel() {
                 const usedT = usage?.team_members || 1;
                 const maxT = currentPlan?.max_team_members || 2;
                 const remT = Math.max(0, maxT - usedT);
-                const pctT = getPercent(usedT, maxT);
+                const pctT = isUnlimited(maxT) ? 0 : getPercent(usedT, maxT);
                 return (
                   <div className="rounded-xl border border-border bg-muted/30 p-4 transition-colors hover:bg-muted/40">
                     <div className="flex items-center justify-between text-xs">
@@ -531,7 +533,7 @@ export function BillingPanel() {
                         <Users className="h-4 w-4 text-primary" /> Team Seats
                       </span>
                       <span className="font-semibold text-muted-foreground">
-                        {usedT} / {maxT}
+                        {usedT} / {formatLimit(maxT)}
                       </span>
                     </div>
                     <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-muted">
@@ -541,8 +543,8 @@ export function BillingPanel() {
                       />
                     </div>
                     <div className="mt-2 flex items-center justify-between text-[11px] text-muted-foreground">
-                      <span>Used: <strong className="text-foreground">{usedT}</strong> ({pctT}%)</span>
-                      <span className="text-emerald-500 font-semibold">Left: {remT}</span>
+                      <span>Used: <strong className="text-foreground">{usedT}</strong> {isUnlimited(maxT) ? '' : `(${pctT}%)`}</span>
+                      <span className="text-emerald-500 font-semibold">Left: {isUnlimited(maxT) ? 'Unlimited' : remT.toLocaleString('en-IN')}</span>
                     </div>
                   </div>
                 );
@@ -553,7 +555,7 @@ export function BillingPanel() {
                 const usedA = (usage?.automations || 0) + (usage?.flows || 0);
                 const maxA = currentPlan?.max_automations || 5;
                 const remA = Math.max(0, maxA - usedA);
-                const pctA = getPercent(usedA, maxA);
+                const pctA = isUnlimited(maxA) ? 0 : getPercent(usedA, maxA);
                 return (
                   <div className="rounded-xl border border-border bg-muted/30 p-4 transition-colors hover:bg-muted/40">
                     <div className="flex items-center justify-between text-xs">
@@ -561,7 +563,7 @@ export function BillingPanel() {
                         <Zap className="h-4 w-4 text-primary" /> Automations & Flows
                       </span>
                       <span className="font-semibold text-muted-foreground">
-                        {usedA} / {maxA}
+                        {usedA} / {formatLimit(maxA)}
                       </span>
                     </div>
                     <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-muted">
@@ -571,8 +573,8 @@ export function BillingPanel() {
                       />
                     </div>
                     <div className="mt-2 flex items-center justify-between text-[11px] text-muted-foreground">
-                      <span>Used: <strong className="text-foreground">{usedA}</strong> ({pctA}%)</span>
-                      <span className="text-emerald-500 font-semibold">Left: {remA}</span>
+                      <span>Used: <strong className="text-foreground">{usedA}</strong> {isUnlimited(maxA) ? '' : `(${pctA}%)`}</span>
+                      <span className="text-emerald-500 font-semibold">Left: {isUnlimited(maxA) ? 'Unlimited' : remA.toLocaleString('en-IN')}</span>
                     </div>
                   </div>
                 );
@@ -943,8 +945,8 @@ export function BillingPanel() {
                     </div>
                     {/* 18% GST indicator */}
                     <div className="mt-2 pt-2 border-t border-border/50 text-[11px] text-muted-foreground flex items-center justify-between">
-                      <span>+18% GST: <strong className="text-foreground">₹{Math.round(displayPrice * 0.18).toLocaleString('en-IN')}</strong></span>
-                      <span className="font-bold text-foreground">Total: ₹{(displayPrice + Math.round(displayPrice * 0.18)).toLocaleString('en-IN')}</span>
+                      <span>+18% GST: <strong className="text-foreground">{formatInr(calculateGst(displayPrice).gst)}</strong></span>
+                      <span className="font-bold text-foreground">Total: {formatInr(calculateGst(displayPrice).total)}</span>
                     </div>
                     {billingCycle === 'yearly' ? (
                       <div className="mt-1.5 flex items-center gap-1 text-[11px] font-medium text-emerald-500">
@@ -1112,9 +1114,11 @@ export function BillingPanel() {
                 </thead>
                 <tbody className="divide-y divide-border/50">
                   {invoices.map((inv) => {
-                    const invTotal = Number(inv.amount) || 0;
-                    const invTaxable = inv.taxable_amount ? Number(inv.taxable_amount) : Math.round((invTotal / 1.18) * 100) / 100;
-                    const invGst = inv.gst_amount ? Number(inv.gst_amount) : Math.round((invTotal - invTaxable) * 100) / 100;
+                    const { total: invTotal, taxable: invTaxable, gst: invGst } = invoiceFigures(
+                      Number(inv.amount) || 0,
+                      inv.taxable_amount,
+                      inv.gst_amount,
+                    );
                     const invNum = inv.invoice_number || `INV-${inv.id.slice(0, 8).toUpperCase()}`;
 
                     return (
@@ -1825,7 +1829,7 @@ function PlanFeaturesList({ plan }: { plan: any }) {
       <li className="flex items-start gap-2.5 text-muted-foreground">
         <Check className="h-4 w-4 shrink-0 text-emerald-500 mt-0.5" />
         <span>
-          <strong className="text-foreground">{plan.max_contacts?.toLocaleString('en-IN')}</strong> Active Contacts
+          <strong className="text-foreground">{formatLimit(plan.max_contacts)}</strong> Active Contacts
         </span>
       </li>
 
@@ -1884,7 +1888,7 @@ function PlanFeaturesList({ plan }: { plan: any }) {
       <li className="flex items-start gap-2.5 text-muted-foreground">
         <Check className="h-4 w-4 shrink-0 text-emerald-500 mt-0.5" />
         <span>
-          <strong className="text-foreground">{plan.max_broadcasts_monthly?.toLocaleString('en-IN')}</strong> Monthly Broadcasts
+          <strong className="text-foreground">{formatLimit(plan.max_broadcasts_monthly)}</strong> Monthly Broadcasts
         </span>
       </li>
 
@@ -1892,7 +1896,7 @@ function PlanFeaturesList({ plan }: { plan: any }) {
       <li className="flex items-start gap-2.5 text-muted-foreground">
         <Check className="h-4 w-4 shrink-0 text-emerald-500 mt-0.5" />
         <span>
-          <strong className="text-foreground">{plan.max_team_members}</strong> Team Member Seats {isGrowth ? '(Round-Robin)' : ''}
+          <strong className="text-foreground">{formatLimit(plan.max_team_members)}</strong> Team Member Seats {isGrowth ? '(Round-Robin)' : ''}
         </span>
       </li>
 
@@ -1919,7 +1923,7 @@ function PlanFeaturesList({ plan }: { plan: any }) {
       <li className="flex items-start gap-2.5 text-muted-foreground">
         <Check className="h-4 w-4 shrink-0 text-emerald-500 mt-0.5" />
         <span>
-          <strong className="text-foreground">{plan.max_automations}</strong> Chatbot Flows & Automations
+          <strong className="text-foreground">{formatLimit(plan.max_automations)}</strong> Chatbot Flows & Automations
         </span>
       </li>
 

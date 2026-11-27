@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useRef } from 'react';
+import { invoiceFigures } from '@/lib/billing/gst';
 import {
   Dialog,
   DialogContent,
@@ -65,17 +66,14 @@ export function GstInvoiceModal({
     year: 'numeric',
   });
 
-  const totalAmount = Number(invoice.amount) || 0;
-  const taxableAmount =
-    invoice.taxable_amount !== undefined && invoice.taxable_amount !== null
-      ? Number(invoice.taxable_amount)
-      : Math.round((totalAmount / 1.18) * 100) / 100;
-  const gstAmount =
-    invoice.gst_amount !== undefined && invoice.gst_amount !== null
-      ? Number(invoice.gst_amount)
-      : Math.round((totalAmount - taxableAmount) * 100) / 100;
-
-  const halfGst = Math.round((gstAmount / 2) * 100) / 100;
+  // To the paisa; CGST + SGST always add up to the GST charged.
+  const {
+    total: totalAmount,
+    taxable: taxableAmount,
+    gst: gstAmount,
+    cgst: cgstAmount,
+    sgst: sgstAmount,
+  } = invoiceFigures(Number(invoice.amount) || 0, invoice.taxable_amount, invoice.gst_amount);
 
   const planName = invoice.subscription?.plan?.name || 'Aibotflow Subscription';
   const billingCycle = invoice.subscription?.billing_cycle || 'monthly';
@@ -219,11 +217,11 @@ export function GstInvoiceModal({
                   <td className="p-2.5 text-slate-600 font-mono">998313</td>
                   <td className="p-2.5 text-slate-600 capitalize">{billingCycle}</td>
                   <td className="p-2.5 text-right font-medium text-slate-800">
-                    ₹{taxableAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    ₹{taxableAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </td>
                   <td className="p-2.5 text-right text-slate-600">18%</td>
                   <td className="p-2.5 text-right font-bold text-slate-900">
-                    ₹{totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    ₹{totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </td>
                 </tr>
               </tbody>
@@ -236,25 +234,25 @@ export function GstInvoiceModal({
               <div className="flex justify-between text-slate-600">
                 <span>Taxable Subtotal:</span>
                 <span className="font-medium text-slate-800">
-                  ₹{taxableAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                  ₹{taxableAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
               </div>
               <div className="flex justify-between text-slate-600">
                 <span>CGST (9%):</span>
-                <span>₹{halfGst.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                <span>₹{cgstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
               </div>
               <div className="flex justify-between text-slate-600">
                 <span>SGST (9%):</span>
-                <span>₹{halfGst.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                <span>₹{sgstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
               </div>
               <div className="flex justify-between text-slate-600 font-medium">
                 <span>Total GST (18%):</span>
-                <span>₹{gstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                <span>₹{gstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
               </div>
               <div className="flex justify-between text-sm font-extrabold text-slate-900 pt-2 border-t border-slate-300">
                 <span>Grand Total (INR):</span>
                 <span className="text-purple-700">
-                  ₹{totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                  ₹{totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
               </div>
             </div>
