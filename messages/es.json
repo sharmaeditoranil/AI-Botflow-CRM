@@ -2245,7 +2245,23 @@
     "rowTitlePlaceholder": "Título de la fila",
     "rowDescriptionPlaceholder": "Descripción (opcional)",
     "addRow": "Agregar fila",
-    "addSection": "Agregar sección"
+    "addSection": "Agregar sección",
+    "headerType": "Encabezado",
+    "headerText": "Texto",
+    "headerImage": "Imagen",
+    "headerVideo": "Video",
+    "headerDocument": "Documento",
+    "uploadFile": "Subir archivo",
+    "uploading": "Subiendo…",
+    "pasteLink": "…o pega un enlace público https://",
+    "removeMedia": "Quitar archivo",
+    "uploadFailed": "Error al subir",
+    "fileTooLarge": "El archivo es demasiado grande ({size} MB). Límite: {max} MB.",
+    "mediaHint": {
+      "image": "JPG o PNG, hasta 5 MB.",
+      "video": "MP4, hasta 16 MB.",
+      "document": "PDF o documento, hasta 16 MB."
+    }
   },
   "DashboardShell": {
     "loading": "Cargando..."

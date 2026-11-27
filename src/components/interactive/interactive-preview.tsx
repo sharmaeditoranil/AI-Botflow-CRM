@@ -1,6 +1,6 @@
 "use client";
 
-import { List, Reply } from "lucide-react";
+import { FileText, List, Reply } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { InteractiveMessagePayload } from "@/lib/whatsapp/interactive";
 
@@ -44,8 +44,37 @@ export function InteractivePreview({
         className,
       )}
     >
+      {payload.kind === "buttons" && payload.header_media?.url ? (
+        payload.header_media.type === "image" ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={payload.header_media.url}
+            alt=""
+            className="max-h-44 w-full bg-muted object-cover"
+          />
+        ) : payload.header_media.type === "video" ? (
+          <video
+            src={payload.header_media.url}
+            controls
+            preload="metadata"
+            className="max-h-44 w-full bg-black"
+          />
+        ) : (
+          <a
+            href={payload.header_media.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-2 border-b border-border bg-muted/60 px-3 py-2 text-xs hover:underline"
+          >
+            <FileText className="h-4 w-4 shrink-0 text-primary" />
+            <span className="truncate">
+              {payload.header_media.filename || payload.header_media.url.split("/").pop()}
+            </span>
+          </a>
+        )
+      ) : null}
       <div className="px-3 py-2">
-        {payload.header ? (
+        {payload.header && !(payload.kind === "buttons" && payload.header_media) ? (
           <p className="mb-1 break-words text-sm font-semibold">
             {payload.header}
           </p>

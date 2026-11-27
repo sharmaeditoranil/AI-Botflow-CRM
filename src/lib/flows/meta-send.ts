@@ -7,7 +7,7 @@ import {
   type InteractiveListSection,
   type MediaKind,
 } from '@/lib/whatsapp/meta-api'
-import type { InteractiveMessagePayload } from '@/lib/whatsapp/interactive'
+import type { InteractiveHeaderMedia, InteractiveMessagePayload } from '@/lib/whatsapp/interactive'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import {
   phoneVariants,
@@ -15,7 +15,7 @@ import {
 } from '@/lib/whatsapp/phone-utils'
 import { resolveContactSendTarget } from '@/lib/whatsapp/wa-identity'
 import { getWhatsAppNumberForConversation } from '@/lib/whatsapp/numbers'
-import { sendWahaText, sendWahaImage } from '@/lib/waha/client'
+import { sendWahaText, sendWahaImage, sendWahaMedia } from '@/lib/waha/client'
 import { supabaseAdmin } from './admin-client'
 
 // ------------------------------------------------------------
@@ -398,6 +398,8 @@ interface SendInteractiveButtonsEngineArgs {
   bodyText: string
   buttons: InteractiveButton[]
   headerText?: string
+  /** Image / video / document header (replaces the text header). */
+  headerMedia?: InteractiveHeaderMedia
   footerText?: string
 }
 
@@ -485,6 +487,7 @@ async function sendInteractiveViaMeta(
   // Handle WhatsApp Web (WAHA) connected numbers — send bodyText + options formatted as text
   if (config.waba_id === 'waha') {
     const sessionName = config.phone_number_id
+    const wahaMedia = input.kind === 'buttons' ? input.headerMedia : undefined
     let formattedText = input.bodyText
     if (input.kind === 'buttons' && input.buttons.length > 0) {
       formattedText += '\n\n' + input.buttons.map((b, i) => `${i + 1}. ${b.title}`).join('\n')
@@ -493,7 +496,10 @@ async function sendInteractiveViaMeta(
       formattedText += '\n\n' + rows.map((r, i) => `${i + 1}. ${r.title}`).join('\n')
     }
 
-    const wahaResult = await sendWahaText(sessionName, sanitized, formattedText)
+    // No buttons on WhatsApp Web: header media carries the text as caption.
+    const wahaResult = wahaMedia?.url
+      ? await sendWahaMedia(sessionName, sanitized, wahaMedia.url, wahaMedia.type, formattedText)
+      : await sendWahaText(sessionName, sanitized, formattedText)
     if (!wahaResult.success) {
       throw new Error(`WhatsApp Web interactive send failed: ${wahaResult.error}`)
     }
@@ -536,6 +542,9 @@ async function sendInteractiveViaMeta(
         bodyText: input.bodyText,
         buttons: input.buttons,
         headerText: input.headerText,
+        headerMedia: input.headerMedia?.url
+          ? { type: input.headerMedia.type, link: input.headerMedia.url }
+          : undefined,
         footerText: input.footerText,
       })
       return r.messageId
@@ -595,6 +604,7 @@ async function sendInteractiveViaMeta(
           kind: 'buttons',
           body: input.bodyText,
           header: input.headerText,
+          ...(input.headerMedia?.url ? { header_media: input.headerMedia } : {}),
           footer: input.footerText,
           buttons: input.buttons,
         }

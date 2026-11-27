@@ -22,6 +22,8 @@
 // Node configs (discriminated union by node_type)
 // ============================================================
 
+import type { InteractiveHeaderMedia } from '@/lib/whatsapp/interactive';
+
 export interface StartNodeConfig {
   /** Stable node_key of the first real node to advance to. */
   next_node_key: string;
@@ -38,6 +40,8 @@ export interface SendButtonsNodeConfig {
   text: string;
   /** Optional header / footer lines around the buttons. */
   header_text?: string;
+  /** Image / video / document header — replaces header_text when set. */
+  header_media?: InteractiveHeaderMedia | null;
   footer_text?: string;
   /** 1-3 buttons; Meta cap enforced in meta-api validation. */
   buttons: Array<{

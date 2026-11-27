@@ -32,6 +32,7 @@ import {
 import {
   validateInteractivePayload,
   interactivePayloadPreviewText,
+  interactiveHeaderMedia,
   type InteractiveMessagePayload,
 } from '@/lib/whatsapp/interactive';
 import { sendWahaText, sendWahaMedia } from '@/lib/waha/client';
@@ -392,14 +393,19 @@ export async function sendMessageToConversation(
       wahaResult = await sendWahaMedia(sessionName, sendTarget, mediaUrl, messageType, contentText || undefined);
     } else if (messageType === 'interactive' && interactivePayload) {
       const p = interactivePayload;
-      let formatted = p.header ? `*${p.header}*\n\n${p.body}` : p.body;
+      const headerMedia = interactiveHeaderMedia(p);
+      let formatted = p.header && !headerMedia ? `*${p.header}*\n\n${p.body}` : p.body;
       if (p.kind === 'buttons' && p.buttons.length > 0) {
         formatted += '\n\n' + p.buttons.map((b, idx) => `${idx + 1}. *${b.title}*`).join('\n');
       }
       if (p.footer) {
         formatted += `\n\n_${p.footer}_`;
       }
-      wahaResult = await sendWahaText(sessionName, sendTarget, formatted);
+      // WhatsApp Web has no buttons: the header media goes out with the
+      // text (and numbered options) as its caption.
+      wahaResult = headerMedia
+        ? await sendWahaMedia(sessionName, sendTarget, headerMedia.link, headerMedia.type, formatted)
+        : await sendWahaText(sessionName, sendTarget, formatted);
     } else {
       wahaResult = await sendWahaText(sessionName, sendTarget, contentText || '');
     }
@@ -557,6 +563,7 @@ export async function sendMessageToConversation(
           to: phone,
           bodyText: p.body,
           headerText: p.header || undefined,
+          headerMedia: interactiveHeaderMedia(p),
           footerText: p.footer || undefined,
           buttons: p.buttons,
           contextMessageId,

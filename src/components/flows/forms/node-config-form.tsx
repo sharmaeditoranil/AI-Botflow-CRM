@@ -37,6 +37,8 @@ import Link from "next/link";
 import { toast } from "sonner";
 import { useTranslations } from "next-intl";
 import { useAccountTags } from "@/hooks/use-account-tags";
+import { HeaderMediaPicker } from "@/components/interactive/interactive-builder";
+import type { InteractiveHeaderMedia } from "@/lib/whatsapp/interactive";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -224,6 +226,8 @@ export function NodeConfigForm({
 interface SendButtonsCfg {
   text?: string;
   footer_text?: string;
+  /** Image / video / document header (Meta reply-button messages). */
+  header_media?: InteractiveHeaderMedia;
   buttons?: Array<{ reply_id: string; title: string; next_node_key: string }>;
 }
 
@@ -267,6 +271,10 @@ function SendButtonsForm({
 
   return (
     <>
+      <HeaderMediaPicker
+        media={cfg.header_media}
+        onChange={(media) => onUpdateConfig({ header_media: media ?? null })}
+      />
       <TextRow
         label={t("bodyText")}
         value={cfg.text ?? ""}

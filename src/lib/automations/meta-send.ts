@@ -94,6 +94,7 @@ export async function engineSendInteractive(
       ...common,
       bodyText: payload.body,
       headerText: payload.header,
+      headerMedia: payload.header_media,
       footerText: payload.footer,
       buttons: payload.buttons,
     })

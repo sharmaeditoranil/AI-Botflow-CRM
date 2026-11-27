@@ -2245,7 +2245,23 @@
     "rowTitlePlaceholder": "Row title",
     "rowDescriptionPlaceholder": "Description (optional)",
     "addRow": "Add row",
-    "addSection": "Add section"
+    "addSection": "Add section",
+    "headerType": "Header",
+    "headerText": "Text",
+    "headerImage": "Image",
+    "headerVideo": "Video",
+    "headerDocument": "Document",
+    "uploadFile": "Upload file",
+    "uploading": "Uploading…",
+    "pasteLink": "…or paste a public https:// link",
+    "removeMedia": "Remove file",
+    "uploadFailed": "Upload failed",
+    "fileTooLarge": "File is too large ({size} MB). Limit is {max} MB.",
+    "mediaHint": {
+      "image": "JPG or PNG, up to 5 MB.",
+      "video": "MP4, up to 16 MB.",
+      "document": "PDF or document, up to 16 MB."
+    }
   },
   "DashboardShell": {
     "loading": "Loading..."

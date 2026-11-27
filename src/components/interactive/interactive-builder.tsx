@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { useRef, useState } from "react";
+import { FileText, ImageIcon, Loader2, Plus, Trash2, Type, Upload, Video, X } from "lucide-react";
+import { toast } from "sonner";
 import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
@@ -10,9 +11,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { slugify } from "@/components/flows/shared";
 import { INTERACTIVE_LIMITS } from "@/lib/whatsapp/meta-api";
+import { MEDIA_MAX_BYTES_BY_KIND, uploadAccountMedia } from "@/lib/storage/upload-media";
 import {
   validateInteractivePayload,
   type InteractiveButtonsPayload,
+  type InteractiveHeaderMedia,
+  type InteractiveHeaderMediaType,
   type InteractiveListPayload,
   type InteractiveMessagePayload,
 } from "@/lib/whatsapp/interactive";
@@ -124,18 +128,36 @@ export function InteractiveBuilder({
             />
           </Field>
 
+          {/* Reply-button messages can carry an image / video / document
+              header (Meta); list messages only take a text header. */}
+          {value.kind === "buttons" && (
+            <HeaderMediaPicker
+              media={value.header_media}
+              onChange={(media) => {
+                const next: InteractiveButtonsPayload = { ...value };
+                if (media) next.header_media = media;
+                else delete next.header_media;
+                onChange(next);
+              }}
+            />
+          )}
+
           <div className="grid grid-cols-2 gap-2">
-            <Field
-              label={t("header")}
-              counter={`${(value.header ?? "").length}/${INTERACTIVE_LIMITS.headerTextMaxLength}`}
-            >
-              <Input
-                value={value.header ?? ""}
-                maxLength={INTERACTIVE_LIMITS.headerTextMaxLength}
-                onChange={(e) => setField({ header: e.target.value })}
-                className="bg-muted text-foreground"
-              />
-            </Field>
+            {value.kind === "buttons" && value.header_media ? (
+              <div />
+            ) : (
+              <Field
+                label={t("header")}
+                counter={`${(value.header ?? "").length}/${INTERACTIVE_LIMITS.headerTextMaxLength}`}
+              >
+                <Input
+                  value={value.header ?? ""}
+                  maxLength={INTERACTIVE_LIMITS.headerTextMaxLength}
+                  onChange={(e) => setField({ header: e.target.value })}
+                  className="bg-muted text-foreground"
+                />
+              </Field>
+            )}
             <Field
               label={t("footer")}
               counter={`${(value.footer ?? "").length}/${INTERACTIVE_LIMITS.footerMaxLength}`}
@@ -188,6 +210,158 @@ export function InteractiveBuilder({
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------
+// Header media (reply buttons only)
+// ------------------------------------------------------------
+
+const MEDIA_ACCEPT: Record<InteractiveHeaderMediaType, string> = {
+  image: "image/jpeg,image/png",
+  video: "video/mp4,video/3gpp",
+  document: "application/pdf,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt",
+};
+
+/**
+ * Header picker for reply-button messages: Text, or an Image / Video /
+ * Document uploaded to chat-media (or pasted as a public https link).
+ * `undefined` = text header. Shared by the interactive builder and the
+ * Flow Builder's Send Buttons node.
+ */
+export function HeaderMediaPicker({
+  media,
+  onChange,
+}: {
+  media: InteractiveHeaderMedia | undefined;
+  onChange: (media: InteractiveHeaderMedia | undefined) => void;
+}) {
+  const t = useTranslations("Interactive");
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const headerType: "text" | InteractiveHeaderMediaType = media?.type ?? "text";
+
+  const setType = (type: "text" | InteractiveHeaderMediaType) => {
+    if (type === headerType) return;
+    onChange(type === "text" ? undefined : { type, url: "" });
+  };
+
+  const setMedia = (patch: Partial<InteractiveHeaderMedia>) =>
+    onChange({ type: headerType as InteractiveHeaderMediaType, url: "", ...media, ...patch });
+
+  const upload = async (file: File) => {
+    if (headerType === "text") return;
+    const max = MEDIA_MAX_BYTES_BY_KIND[headerType];
+    if (file.size > max) {
+      toast.error(t("fileTooLarge", { size: (file.size / 1024 / 1024).toFixed(1), max: Math.round(max / 1024 / 1024) }));
+      return;
+    }
+    setUploading(true);
+    try {
+      const { publicUrl } = await uploadAccountMedia("chat-media", file);
+      setMedia({ url: publicUrl, filename: file.name });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t("uploadFailed"));
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const types: { key: "text" | InteractiveHeaderMediaType; label: string; Icon: typeof Type }[] = [
+    { key: "text", label: t("headerText"), Icon: Type },
+    { key: "image", label: t("headerImage"), Icon: ImageIcon },
+    { key: "video", label: t("headerVideo"), Icon: Video },
+    { key: "document", label: t("headerDocument"), Icon: FileText },
+  ];
+
+  return (
+    <div className="space-y-2">
+      <span className="text-xs text-muted-foreground">{t("headerType")}</span>
+      <div className="grid grid-cols-4 gap-1">
+        {types.map(({ key, label, Icon }) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setType(key)}
+            className={cn(
+              "flex items-center justify-center gap-1 rounded-md border px-1.5 py-1.5 text-[11px] font-medium transition-colors",
+              headerType === key
+                ? "border-primary bg-primary/10 text-primary"
+                : "border-border bg-muted text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Icon className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{label}</span>
+          </button>
+        ))}
+      </div>
+
+      {media && (
+        <div className="space-y-1.5 rounded-md border border-border bg-muted/40 p-2">
+          {media.url ? (
+            <div className="flex items-center gap-2 text-xs">
+              {media.type === "image" ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={media.url} alt="" className="h-10 w-10 shrink-0 rounded object-cover" />
+              ) : media.type === "video" ? (
+                <Video className="h-4 w-4 shrink-0 text-primary" />
+              ) : (
+                <FileText className="h-4 w-4 shrink-0 text-primary" />
+              )}
+              <a
+                href={media.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-w-0 flex-1 truncate text-foreground hover:underline"
+                title={media.url}
+              >
+                {media.filename || media.url.split("/").pop()}
+              </a>
+              <button
+                type="button"
+                onClick={() => setMedia({ url: "", filename: undefined })}
+                className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                aria-label={t("removeMedia")}
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="w-full gap-1.5"
+                disabled={uploading}
+                onClick={() => fileRef.current?.click()}
+              >
+                {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+                {uploading ? t("uploading") : t("uploadFile")}
+              </Button>
+              <Input
+                value={media.url}
+                onChange={(e) => setMedia({ url: e.target.value.trim(), filename: undefined })}
+                placeholder={t("pasteLink")}
+                className="h-8 bg-muted text-xs text-foreground"
+              />
+              <p className="text-[10px] text-muted-foreground">{t(`mediaHint.${media.type}`)}</p>
+            </>
+          )}
+          <input
+            ref={fileRef}
+            type="file"
+            className="hidden"
+            accept={MEDIA_ACCEPT[media.type]}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) void upload(file);
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 }

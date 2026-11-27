@@ -406,6 +406,8 @@ async function sendButtonsAndSuspend(
     contactId: run.contact_id!,
     bodyText: interpolateVars(cfg.text, run.vars),
     headerText: interpolateOptionalVars(cfg.header_text, run.vars),
+    // Image / video / document header, when the node has one uploaded.
+    headerMedia: cfg.header_media?.url ? cfg.header_media : undefined,
     footerText: interpolateOptionalVars(cfg.footer_text, run.vars),
     buttons: cfg.buttons.map((b) => ({
       id: b.reply_id,

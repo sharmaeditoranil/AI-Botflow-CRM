@@ -2245,7 +2245,23 @@
     "rowTitlePlaceholder": "행 제목",
     "rowDescriptionPlaceholder": "설명 (선택)",
     "addRow": "행 추가",
-    "addSection": "섹션 추가"
+    "addSection": "섹션 추가",
+    "headerType": "헤더",
+    "headerText": "텍스트",
+    "headerImage": "이미지",
+    "headerVideo": "동영상",
+    "headerDocument": "문서",
+    "uploadFile": "파일 업로드",
+    "uploading": "업로드 중…",
+    "pasteLink": "…또는 공개 https:// 링크 붙여넣기",
+    "removeMedia": "파일 제거",
+    "uploadFailed": "업로드 실패",
+    "fileTooLarge": "파일이 너무 큽니다 ({size} MB). 최대 {max} MB.",
+    "mediaHint": {
+      "image": "JPG 또는 PNG, 최대 5 MB.",
+      "video": "MP4, 최대 16 MB.",
+      "document": "PDF 또는 문서, 최대 16 MB."
+    }
   },
   "DashboardShell": {
     "loading": "불러오는 중..."

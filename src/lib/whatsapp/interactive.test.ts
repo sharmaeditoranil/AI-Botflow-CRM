@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import {
+import { interactiveHeaderMedia,
   validateInteractivePayload,
   interactivePayloadPreviewText,
   type InteractiveButtonsPayload,
@@ -138,5 +138,33 @@ describe('interactivePayloadPreviewText', () => {
   it('falls back when body is blank', () => {
     expect(interactivePayloadPreviewText({ ...validButtons, body: '   ' })).toBe('[buttons]')
     expect(interactivePayloadPreviewText({ ...validList, body: '' })).toBe('[list]')
+  })
+})
+
+describe('reply-button header media', () => {
+  const base = {
+    kind: 'buttons' as const,
+    body: 'Pick one',
+    buttons: [{ id: 'a', title: 'A' }],
+  }
+
+  it('accepts an image / video / document header with an https link', () => {
+    for (const type of ['image', 'video', 'document'] as const) {
+      expect(
+        validateInteractivePayload({ ...base, header_media: { type, url: 'https://x.supabase.co/f.jpg' } }).ok,
+      ).toBe(true)
+    }
+  })
+
+  it('rejects a missing or non-https link', () => {
+    expect(validateInteractivePayload({ ...base, header_media: { type: 'image', url: '' } }).ok).toBe(false)
+    expect(validateInteractivePayload({ ...base, header_media: { type: 'image', url: 'http://x/y.jpg' } }).ok).toBe(false)
+  })
+
+  it('maps to the Meta header shape', () => {
+    expect(
+      interactiveHeaderMedia({ ...base, header_media: { type: 'video', url: ' https://x/v.mp4 ' } }),
+    ).toEqual({ type: 'video', link: 'https://x/v.mp4' })
+    expect(interactiveHeaderMedia(base)).toBeUndefined()
   })
 })

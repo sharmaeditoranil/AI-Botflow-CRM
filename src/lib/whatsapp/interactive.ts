@@ -30,12 +30,26 @@ export interface InteractiveButton {
   title: string
 }
 
+export type InteractiveHeaderMediaType = 'image' | 'video' | 'document'
+
+/** Media shown as the header of a reply-buttons message (Meta allows
+ *  image, video or document here; list messages only take text). */
+export interface InteractiveHeaderMedia {
+  type: InteractiveHeaderMediaType
+  /** Public https URL Meta / WhatsApp Web can fetch. */
+  url: string
+  /** Shown to the customer for documents. */
+  filename?: string
+}
+
 export interface InteractiveButtonsPayload {
   kind: 'buttons'
   /** Body text shown above the buttons (≤ 1024 chars). */
   body: string
-  /** Optional plain-text header (≤ 60 chars). */
+  /** Optional plain-text header (≤ 60 chars). Ignored when `header_media` is set. */
   header?: string
+  /** Optional image / video / document header — replaces the text header. */
+  header_media?: InteractiveHeaderMedia
   /** Optional grey footer line (≤ 60 chars). */
   footer?: string
   /** 1–3 buttons. */
@@ -129,6 +143,15 @@ export function validateInteractivePayload(
   if (!hf.ok) return hf
 
   if (p.kind === 'buttons') {
+    const media = (p as InteractiveButtonsPayload).header_media
+    if (media) {
+      if (!['image', 'video', 'document'].includes(media.type)) {
+        return fail('Header media must be an image, video or document.')
+      }
+      if (typeof media.url !== 'string' || !/^https:\/\/\S+$/i.test(media.url.trim())) {
+        return fail('Upload the header file or paste a public https:// link.')
+      }
+    }
     const buttons = (p as InteractiveButtonsPayload).buttons
     if (!Array.isArray(buttons) || buttons.length < 1) {
       return fail('Add at least one reply button.')
@@ -236,4 +259,12 @@ export function interactivePayloadPreviewText(
   const body = payload.body?.trim()
   if (body) return body
   return payload.kind === 'buttons' ? '[buttons]' : '[list]'
+}
+
+/** The header media in Meta's send shape, when a buttons payload has one. */
+export function interactiveHeaderMedia(
+  payload: InteractiveMessagePayload,
+): { type: InteractiveHeaderMediaType; link: string } | undefined {
+  if (payload.kind !== 'buttons' || !payload.header_media?.url) return undefined
+  return { type: payload.header_media.type, link: payload.header_media.url.trim() }
 }
