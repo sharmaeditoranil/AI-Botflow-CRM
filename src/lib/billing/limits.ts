@@ -35,6 +35,14 @@ export interface AccountUsageInfo {
   };
 }
 
+export { UNLIMITED_AT, isUnlimited } from './unlimited';
+
+/** 00:00 on the 1st of the current month, India time. */
+export function startOfMonthIst(now: Date = new Date()): Date {
+  const ist = new Date(now.getTime() + 330 * 60_000);
+  return new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), 1) - 330 * 60_000);
+}
+
 /**
  * Returns account plan, subscription status, and usage counts.
  */
@@ -106,21 +114,15 @@ export async function getAccountUsage(accountId: string): Promise<AccountUsageIn
     .select('id', { count: 'exact', head: true })
     .eq('account_id', accountId);
 
-  // 6. Count broadcasts sent this month
-  const startOfMonth = new Date();
-  startOfMonth.setDate(1);
-  startOfMonth.setHours(0, 0, 0, 0);
-
-  const { data: broadcasts } = await supabase
+  // 6. Broadcasts sent this month (Indian calendar month). This summed a
+  //    `recipient_count` column that doesn't exist, so it always read 0.
+  //    Counts campaigns that went out — not drafts or still-scheduled ones.
+  const { count: broadcastsTotal } = await supabase
     .from('broadcasts')
-    .select('recipient_count')
+    .select('id', { count: 'exact', head: true })
     .eq('account_id', accountId)
-    .gte('created_at', startOfMonth.toISOString());
-
-  const broadcastsTotal = (broadcasts || []).reduce(
-    (acc, b: any) => acc + (b.recipient_count || 0),
-    0
-  );
+    .not('status', 'in', '(draft,scheduled)')
+    .gte('created_at', startOfMonthIst().toISOString());
 
   return {
     plan,
@@ -133,7 +135,7 @@ export async function getAccountUsage(accountId: string): Promise<AccountUsageIn
     usage: {
       contacts: contactsCount || 0,
       team_members: membersCount || 1,
-      broadcasts_month: broadcastsTotal,
+      broadcasts_month: broadcastsTotal || 0,
       automations: automationsCount || 0,
       flows: flowsCount || 0,
     },
