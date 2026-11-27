@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { MessageTemplate } from "@/types";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,10 @@ import {
   ChevronRight,
   LayoutTemplate,
   Loader2,
+  Upload,
 } from "lucide-react";
+import { toast } from "sonner";
+import { MEDIA_MAX_BYTES_BY_KIND, uploadAccountMedia } from "@/lib/storage/upload-media";
 import { extractVariableIndices } from "@/lib/whatsapp/template-validators";
 import { useTranslations } from "next-intl";
 
@@ -92,6 +95,9 @@ export function TemplatePicker({
   const [params, setParams] = useState<string[]>([]);
   const [headerText, setHeaderText] = useState<string>("");
   const [headerMediaUrl, setHeaderMediaUrl] = useState<string>("");
+  const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [uploadedName, setUploadedName] = useState<string>("");
+  const mediaInputRef = useRef<HTMLInputElement>(null);
   const [buttonParams, setButtonParams] = useState<Record<number, string>>({});
 
   useEffect(() => {
@@ -165,6 +171,7 @@ export function TemplatePicker({
         ? template.header_handle
         : "");
     setHeaderMediaUrl(defaultMedia);
+    setUploadedName("");
 
     const noInputsNeeded =
       slots.bodyVars.length === 0 &&
@@ -304,12 +311,80 @@ export function TemplatePicker({
                       ? "Image URL"
                       : "Video URL"}
                 </Label>
-                <Input
-                  value={headerMediaUrl}
-                  onChange={(e) => setHeaderMediaUrl(e.target.value)}
-                  placeholder="https://example.com/file.pdf"
-                  className="border-border bg-muted text-foreground placeholder:text-muted-foreground"
-                />
+                <div className="flex gap-2">
+                  <Input
+                    value={headerMediaUrl}
+                    onChange={(e) => {
+                      setHeaderMediaUrl(e.target.value);
+                      setUploadedName("");
+                    }}
+                    placeholder="https://example.com/file.pdf"
+                    className="min-w-0 flex-1 border-border bg-muted text-foreground placeholder:text-muted-foreground"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-9 shrink-0 gap-1.5"
+                    disabled={uploadingMedia}
+                    onClick={() => mediaInputRef.current?.click()}
+                  >
+                    {uploadingMedia ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
+                    {uploadingMedia ? "Uploading…" : "Upload"}
+                  </Button>
+                  <input
+                    ref={mediaInputRef}
+                    type="file"
+                    className="hidden"
+                    accept={
+                      selected?.header_type === "image"
+                        ? "image/jpeg,image/png"
+                        : selected?.header_type === "video"
+                          ? "video/mp4,video/3gpp"
+                          : "application/pdf,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt"
+                    }
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      const kind = selected?.header_type as "image" | "video" | "document" | undefined;
+                      if (!file || !kind) return;
+                      const max = MEDIA_MAX_BYTES_BY_KIND[kind];
+                      if (file.size > max) {
+                        toast.error(
+                          `File is too large (${(file.size / 1024 / 1024).toFixed(1)} MB). Limit is ${Math.round(max / 1024 / 1024)} MB.`,
+                        );
+                        return;
+                      }
+                      setUploadingMedia(true);
+                      try {
+                        const { publicUrl } = await uploadAccountMedia("chat-media", file);
+                        setHeaderMediaUrl(publicUrl);
+                        setUploadedName(file.name);
+                      } catch (err) {
+                        toast.error(err instanceof Error ? err.message : "Upload failed");
+                      } finally {
+                        setUploadingMedia(false);
+                      }
+                    }}
+                  />
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  {uploadedName
+                    ? `Uploaded: ${uploadedName}`
+                    : selected?.header_type === "image"
+                      ? "Upload a JPG/PNG (max 5 MB) or paste a public link."
+                      : selected?.header_type === "video"
+                        ? "Upload an MP4 (max 16 MB) or paste a public link."
+                        : "Upload a PDF/document (max 16 MB) or paste a public link."}
+                </p>
+                {selected?.header_type === "image" && /^https?:\/\//.test(headerMediaUrl) && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={headerMediaUrl}
+                    alt=""
+                    className="mt-1 max-h-28 rounded-md border border-border object-contain"
+                  />
+                )}
               </div>
             )}
             {slots && slots.headerVarCount > 0 && (
