@@ -439,14 +439,15 @@ function TagSelect({
   t: ReturnType<typeof useTranslations>
 }) {
   const { tags } = useResources()
-  if (tags.length === 0) {
+  // Never ask for a raw tag id: with no tags yet, point to where they're made.
+  if (tags.length === 0 && !value) {
     return (
-      <Input
-        placeholder={t("tags.placeholder")}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="bg-muted text-foreground"
-      />
+      <p className="rounded-md border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
+        {t("tags.none")}{" "}
+        <a href="/settings?tab=tags" className="font-medium text-primary hover:underline">
+          {t("tags.create")}
+        </a>
+      </p>
     )
   }
   const selected = tags.find((t) => t.id === value)
@@ -2357,21 +2358,33 @@ function StepEditor({
               <option value="time_of_day">{t("config.subjects.time_of_day")}</option>
             </select>
           </FieldBlock>
-          <FieldBlock label={t("config.operandLabel")}>
-            <Input
-              placeholder={
-                cfg.subject === "time_of_day"
-                  ? t("config.placeholderTime")
-                  : cfg.subject === "contact_field"
-                  ? t("config.placeholderContact")
-                  : cfg.subject === "tag_presence"
-                  ? t("config.placeholderTag")
-                  : ""
-              }
-              value={(cfg.operand as string) ?? ""}
-              onChange={(e) => set({ operand: e.target.value })}
-              className="bg-muted text-foreground"
-            />
+          <FieldBlock
+            label={
+              (cfg.subject ?? "tag_presence") === "tag_presence"
+                ? t("config.tagLabel")
+                : t("config.operandLabel")
+            }
+          >
+            {(cfg.subject ?? "tag_presence") === "tag_presence" ? (
+              <TagSelect
+                value={(cfg.operand as string) ?? ""}
+                onChange={(v) => set({ operand: v })}
+                t={t}
+              />
+            ) : (
+              <Input
+                placeholder={
+                  cfg.subject === "time_of_day"
+                    ? t("config.placeholderTime")
+                    : cfg.subject === "contact_field"
+                    ? t("config.placeholderContact")
+                    : ""
+                }
+                value={(cfg.operand as string) ?? ""}
+                onChange={(e) => set({ operand: e.target.value })}
+                className="bg-muted text-foreground"
+              />
+            )}
           </FieldBlock>
           {(cfg.subject === "contact_field" || cfg.subject === "message_content") && (
             <FieldBlock label={t("config.valueLabel")}>

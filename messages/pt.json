@@ -1103,7 +1103,9 @@
       "tags": {
         "select": "Selecione uma tag…",
         "placeholder": "ID da tag",
-        "unknown": "{id} (tag desconhecida)"
+        "unknown": "{id} (tag desconhecida)",
+        "none": "Ainda não há tags.",
+        "create": "Criar uma tag"
       },
       "fields": {
         "name": "Nome",

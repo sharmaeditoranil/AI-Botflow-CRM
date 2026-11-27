@@ -1103,7 +1103,9 @@
       "tags": {
         "select": "태그 선택…",
         "placeholder": "태그 id",
-        "unknown": "{id} (알 수 없는 태그)"
+        "unknown": "{id} (알 수 없는 태그)",
+        "none": "아직 태그가 없습니다.",
+        "create": "태그 만들기"
       },
       "fields": {
         "name": "이름",
