@@ -1,4 +1,5 @@
 import { NextResponse, after } from 'next/server'
+import { statusUpdateQueue } from '@/lib/webhooks/status-queue'
 import { createClient } from '@supabase/supabase-js'
 import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption'
 import { getMediaUrl, downloadMedia } from '@/lib/whatsapp/meta-api'
@@ -309,10 +310,12 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
 
       const value = change.value
 
-      // Handle status updates
+      // Handle status updates — queued a few at a time so a broadcast's
+      // flood of sent/delivered/read callbacks can't starve inbound
+      // messages, API sends and website webhooks (see status-queue).
       if (value.statuses) {
         for (const status of value.statuses) {
-          await handleStatusUpdate(status)
+          statusUpdateQueue.push(() => handleStatusUpdate(status))
         }
       }
 
