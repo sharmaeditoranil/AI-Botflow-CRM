@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { fetchAllRows } from '@/lib/supabase/fetch-all'
 import {
   daysAgoStart,
   DOW_SHORT_MON_FIRST,
@@ -61,7 +62,10 @@ export async function loadMetrics(db: DB): Promise<MetricsBundle> {
       .select('id', { count: 'exact', head: true })
       .gte('created_at', yesterdayStart)
       .lt('created_at', todayStart),
-    db.from('deals').select('value, status').eq('status', 'open'),
+    // Every open deal, not PostgREST's first 1,000.
+    fetchAllRows<{ value: number | null }>((from, to) =>
+      db.from('deals').select('value').eq('status', 'open').order('id').range(from, to),
+    ).then((data) => ({ data, count: data.length })),
     db
       .from('messages')
       .select('id', { count: 'exact', head: true })
@@ -133,7 +137,9 @@ export async function loadConversationsSeries(
 export async function loadPipelineDonut(db: DB): Promise<PipelineDonutData> {
   const [stagesRes, dealsRes] = await Promise.all([
     db.from('pipeline_stages').select('id, name, color, pipeline_id, position').order('position'),
-    db.from('deals').select('stage_id, value, status').eq('status', 'open'),
+    fetchAllRows<{ stage_id: string; value: number | null }>((from, to) =>
+      db.from('deals').select('stage_id, value').eq('status', 'open').order('id').range(from, to),
+    ).then((data) => ({ data })),
   ])
 
   const stages =

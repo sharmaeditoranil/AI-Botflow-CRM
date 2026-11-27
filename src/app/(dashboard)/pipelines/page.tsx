@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { createClient } from "@/lib/supabase/client";
 import type { Pipeline, PipelineStage, Deal } from "@/types";
 import { PipelineBoard } from "@/components/pipelines/pipeline-board";
@@ -235,12 +236,17 @@ export default function PipelinesPage() {
 
   const loadDeals = useCallback(
     async (pipelineId: string) => {
-      const { data } = await supabase
-        .from("deals")
-        .select("*, contact:contacts(*, contact_tags(tags(*))), assignee:profiles!deals_assigned_to_fkey(*)")
-        .eq("pipeline_id", pipelineId)
-        .order("created_at", { ascending: false });
-      const deals = (data ?? []).map((d: any) => {
+      // Page past PostgREST's 1,000-row cap so big pipelines show every deal.
+      const data = await fetchAllRows<any>((from, to) =>
+        supabase
+          .from("deals")
+          .select("*, contact:contacts(*, contact_tags(tags(*))), assignee:profiles!deals_assigned_to_fkey(*)")
+          .eq("pipeline_id", pipelineId)
+          .order("created_at", { ascending: false })
+          .order("id")
+          .range(from, to),
+      ).catch(() => [] as any[]);
+      const deals = data.map((d: any) => {
         if (d.contact && d.contact.contact_tags) {
           d.contact.tags = d.contact.contact_tags
             .map((ct: any) => ct.tags)
