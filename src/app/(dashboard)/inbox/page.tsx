@@ -34,6 +34,20 @@ const CONTACT_PANEL_STORAGE_KEY = "wacrm:inbox:contact-panel-open";
 // `useSearchParams` (the `?c=<id>` deep link below) requires a Suspense
 // boundary or the production build bails to CSR and errors out. Thin
 // wrapper supplies it; the inner component holds all the inbox state.
+/**
+ * A list row's unread badge, honouring chats the user has already read:
+ * a stale snapshot can't re-show unread for a conversation whose last
+ * message is no newer than when it was last open.
+ */
+function withReadState(conv: Conversation, readAt: Map<string, number>): Conversation {
+  const unread = Number(conv.unread_count) || 0;
+  if (unread === 0) return conv;
+  const readTime = readAt.get(conv.id);
+  if (!readTime) return conv;
+  const lastAt = conv.last_message_at ? new Date(conv.last_message_at).getTime() : 0;
+  return lastAt <= readTime ? { ...conv, unread_count: 0 } : conv;
+}
+
 export default function InboxPage() {
   return (
     <Suspense fallback={null}>
@@ -138,6 +152,11 @@ function InboxPageInner() {
    * realtime channel). The ref is kept in sync via the effect below.
    */
   const knownConvIdsRef = useRef<Set<string>>(new Set());
+  // When each conversation was last open on screen. List reloads (cache,
+  // background batches, resyncs) can carry an unread_count read before
+  // the user opened the chat; those must not put the badge back on a
+  // conversation that hasn't had a new message since it was read.
+  const readAtRef = useRef<Map<string, number>>(new Map());
   useEffect(() => {
     const next = new Set<string>();
     for (const c of conversations) next.add(c.id);
@@ -452,8 +471,21 @@ function InboxPageInner() {
     setResyncToken((n) => n + 1);
   }, []);
 
+  // Record the time a chat was open — when it's selected and again when
+  // the user leaves it (messages that arrived while it was open are read).
+  const activeConvId = activeConversation?.id;
+  useEffect(() => {
+    if (!activeConvId) return;
+    const marks = readAtRef.current;
+    marks.set(activeConvId, Date.now());
+    return () => {
+      marks.set(activeConvId, Date.now());
+    };
+  }, [activeConvId]);
+
   const handleConversationsLoaded = useCallback(
-    (loaded: Conversation[]) => {
+    (rawLoaded: Conversation[]) => {
+      const loaded = rawLoaded.map((c) => withReadState(c, readAtRef.current));
       setConversations((prev) => {
         if (prev.length === 0) {
           return activeConversation

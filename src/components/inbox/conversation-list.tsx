@@ -266,7 +266,6 @@ export function ConversationList({
         }
 
         // 2. Stage 2: Slowly & silently load older conversations in background batches
-        const accumulated: Conversation[] = [...mergedInitial];
         let offset = FAST_INITIAL_BATCH;
 
         while (!cancelled) {
@@ -294,13 +293,18 @@ export function ConversationList({
           }
 
           const normalizedBatch = normalizeConversations(rows);
+          const fresh: Conversation[] = [];
           for (const item of normalizedBatch) {
             if (!seenIds.has(item.id)) {
               seenIds.add(item.id);
-              accumulated.push(item);
+              fresh.push(item);
             }
           }
-          onConversationsLoadedRef.current([...accumulated]);
+          // Hand over only this batch's new rows. Re-sending the rows
+          // loaded at mount put their (by now stale) unread counts back
+          // on chats the user had read since — the badge reappeared
+          // after moving to another chat until a page refresh.
+          if (fresh.length > 0) onConversationsLoadedRef.current(fresh);
 
           if (rows.length < BG_BATCH_SIZE) {
             backgroundFullLoadDone = true;
