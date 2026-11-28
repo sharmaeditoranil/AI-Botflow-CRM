@@ -483,6 +483,8 @@ export interface Deal {
   status?: DealStatus;
   /** Sum of deal_payments, kept by trigger (059). */
   amount_paid?: number;
+  /** Automatic AI follow-ups for this deal (per customer). */
+  ai_followup_enabled?: boolean;
   created_at: string;
   updated_at?: string;
   contact?: Contact;

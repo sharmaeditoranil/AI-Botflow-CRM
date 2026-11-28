@@ -40,6 +40,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { format } from "date-fns";
 import { useTranslations } from "next-intl";
 import { contactHandle } from "@/lib/whatsapp/wa-identity";
@@ -335,6 +336,30 @@ export function ContactSidebar({
     } catch (err: any) {
       toast.error(err.message || 'Failed to update date');
     }
+  };
+
+  // Turn automatic AI follow-ups on/off for just this customer's deal.
+  const handleToggleDealFollowup = async (dealId: string, enabled: boolean) => {
+    setDeals((prev) =>
+      prev.map((d) => (d.id === dealId ? ({ ...d, ai_followup_enabled: enabled } as Deal) : d)),
+    );
+    const supabase = createClient();
+    const { error } = await supabase
+      .from('deals')
+      .update({ ai_followup_enabled: enabled, updated_at: new Date().toISOString() })
+      .eq('id', dealId);
+    if (error) {
+      setDeals((prev) =>
+        prev.map((d) => (d.id === dealId ? ({ ...d, ai_followup_enabled: !enabled } as Deal) : d)),
+      );
+      toast.error(error.message || 'Failed to update AI follow-up');
+      return;
+    }
+    toast.success(
+      enabled
+        ? 'AI follow-up ON for this customer.'
+        : 'AI follow-up OFF for this customer — no automatic follow-ups will be sent.',
+    );
   };
 
   const handleTriggerAiFollowup = async (dealId: string) => {
@@ -651,6 +676,29 @@ export function ContactSidebar({
                         value={deal.expected_close_date || ""}
                         onChange={(e) => handleUpdateDealDate(deal.id, e.target.value)}
                         className="h-6 flex-1 rounded border border-border/80 bg-background px-1.5 text-[10px] text-foreground outline-none focus:border-primary"
+                      />
+                    </div>
+
+                    {/* Automatic AI follow-up for this customer */}
+                    <div className="flex items-center justify-between gap-2 rounded-md bg-purple-500/5 px-1.5 py-1">
+                      <span className="flex items-center gap-1 text-[10px] font-medium text-foreground">
+                        <Bot className="h-2.5 w-2.5 text-purple-500" />
+                        Auto AI Follow-up
+                        <span
+                          className={cn(
+                            "rounded-full px-1.5 text-[9px] font-semibold",
+                            deal.ai_followup_enabled !== false
+                              ? "bg-purple-500/15 text-purple-600 dark:text-purple-400"
+                              : "bg-muted text-muted-foreground",
+                          )}
+                        >
+                          {deal.ai_followup_enabled !== false ? "ON" : "OFF"}
+                        </span>
+                      </span>
+                      <Switch
+                        checked={deal.ai_followup_enabled !== false}
+                        onCheckedChange={(checked) => handleToggleDealFollowup(deal.id, checked)}
+                        aria-label="Automatic AI follow-up for this customer"
                       />
                     </div>
 
