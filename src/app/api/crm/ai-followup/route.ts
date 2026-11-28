@@ -81,6 +81,19 @@ export async function POST(req: NextRequest) {
         );
     }
 
+    // Accounts that switched automatic AI follow-ups off (Pipelines page).
+    // A manual "send follow-up now" on one deal is still honoured.
+    if (!dealId) {
+      const { data: offRows } = await adminDb
+        .from('ai_configs')
+        .select('account_id')
+        .eq('ai_followup_enabled', false);
+      const offAccounts = (offRows ?? []).map((r: { account_id: string }) => r.account_id);
+      if (offAccounts.length > 0) {
+        query = query.not('account_id', 'in', `(${offAccounts.join(',')})`);
+      }
+    }
+
     const { data: deals, error } = await query.limit(25);
 
     if (error) {

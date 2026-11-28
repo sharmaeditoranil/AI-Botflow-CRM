@@ -13,17 +13,19 @@ export async function GET() {
 
     const { data } = await admin
       .from('ai_configs')
-      .select('lead_qualification_enabled, auto_tagging_enabled')
+      .select('*')
       .eq('account_id', accountId)
       .maybeSingle();
 
     const dealsEnabled = data ? data.lead_qualification_enabled !== false : true;
     const tagsEnabled = data ? data.auto_tagging_enabled !== false : true;
+    const followupEnabled = data ? data.ai_followup_enabled !== false : true;
 
     return NextResponse.json({
       enabled: dealsEnabled,
       deals_enabled: dealsEnabled,
       tags_enabled: tagsEnabled,
+      followup_enabled: followupEnabled,
     });
   } catch (err) {
     return toErrorResponse(err);
@@ -44,12 +46,18 @@ export async function POST(req: Request) {
     // Check if ai_configs row exists
     const { data: existing } = await admin
       .from('ai_configs')
-      .select('id, lead_qualification_enabled, auto_tagging_enabled')
+      .select('*')
       .eq('account_id', accountId)
       .maybeSingle();
 
     const currentDeals = existing ? existing.lead_qualification_enabled !== false : true;
     const currentTags = existing ? existing.auto_tagging_enabled !== false : true;
+    const currentFollowup = existing ? existing.ai_followup_enabled !== false : true;
+    const followupEnabled =
+      typeof body?.followup_enabled === 'boolean' ? body.followup_enabled : currentFollowup;
+    // Only write the column when it changes (keeps older DBs working).
+    const followupPatch =
+      typeof body?.followup_enabled === 'boolean' ? { ai_followup_enabled: followupEnabled } : {};
 
     const dealsEnabled = typeof body?.deals_enabled === 'boolean'
       ? body.deals_enabled
@@ -65,6 +73,7 @@ export async function POST(req: Request) {
         .update({
           lead_qualification_enabled: dealsEnabled,
           auto_tagging_enabled: tagsEnabled,
+          ...followupPatch,
           updated_at: new Date().toISOString(),
         })
         .eq('account_id', accountId);
@@ -86,6 +95,7 @@ export async function POST(req: Request) {
           lead_qualification_enabled: dealsEnabled,
           auto_tagging_enabled: tagsEnabled,
           followup_intelligence_enabled: true,
+          ...followupPatch,
         });
 
       if (error) {
@@ -99,6 +109,7 @@ export async function POST(req: Request) {
       enabled: dealsEnabled,
       deals_enabled: dealsEnabled,
       tags_enabled: tagsEnabled,
+      followup_enabled: followupEnabled,
     });
   } catch (err) {
     return toErrorResponse(err);

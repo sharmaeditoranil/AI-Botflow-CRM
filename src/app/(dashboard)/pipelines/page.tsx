@@ -25,7 +25,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { GitBranch, Plus, ChevronDown, Settings, Sparkles, Tag, Search, Calendar, X } from "lucide-react";
+import { GitBranch, Plus, ChevronDown, Settings, Sparkles, Tag, Search, Calendar, X, Bot } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { useCan } from "@/hooks/use-can";
@@ -77,6 +77,8 @@ export default function PipelinesPage() {
   const [tagsEnabled, setTagsEnabled] = useState(true);
   const [togglingDeals, setTogglingDeals] = useState(false);
   const [togglingTags, setTogglingTags] = useState(false);
+  const [followupEnabled, setFollowupEnabled] = useState(true);
+  const [togglingFollowup, setTogglingFollowup] = useState(false);
 
   // Search & Lead Capture Date Filter states
   const [searchQuery, setSearchQuery] = useState("");
@@ -149,6 +151,9 @@ export default function PipelinesPage() {
         if (typeof data.tags_enabled === 'boolean') {
           setTagsEnabled(data.tags_enabled);
         }
+        if (typeof data.followup_enabled === 'boolean') {
+          setFollowupEnabled(data.followup_enabled);
+        }
       })
       .catch((err) => console.error('Failed to load AI automation status:', err));
   }, []);
@@ -204,6 +209,33 @@ export default function PipelinesPage() {
       toast.error('Failed to update tag automation setting');
     } finally {
       setTogglingTags(false);
+    }
+  };
+
+  const handleToggleFollowup = async (checked: boolean) => {
+    setTogglingFollowup(true);
+    setFollowupEnabled(checked);
+    try {
+      const res = await fetch('/api/pipelines/ai-automation', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ followup_enabled: checked }),
+      });
+      if (res.ok) {
+        toast.success(
+          checked
+            ? 'AI Follow-up is ON: AI will automatically follow up open deals.'
+            : 'AI Follow-up is OFF: no automatic follow-up messages will be sent.'
+        );
+      } else {
+        setFollowupEnabled(!checked);
+        toast.error('Failed to update AI follow-up setting');
+      }
+    } catch {
+      setFollowupEnabled(!checked);
+      toast.error('Failed to update AI follow-up setting');
+    } finally {
+      setTogglingFollowup(false);
     }
   };
 
@@ -541,7 +573,7 @@ export default function PipelinesPage() {
       </div>
 
       {/* Smart AI Lead Automation Dual Controls */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
         {/* Toggle 1: Auto Pipeline Deals */}
         <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-border/80 bg-gradient-to-r from-card via-card to-primary/5 shadow-xs">
           <div className="flex items-center gap-3">
@@ -624,6 +656,49 @@ export default function PipelinesPage() {
               checked={tagsEnabled}
               onCheckedChange={handleToggleTags}
               disabled={togglingTags}
+            />
+          </div>
+        </div>
+
+        {/* Toggle 3: Automatic AI Follow-up */}
+        <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-border/80 bg-gradient-to-r from-card via-card to-violet-500/5 shadow-xs">
+          <div className="flex items-center gap-3">
+            <div
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+                followupEnabled
+                  ? "bg-violet-500/10 text-violet-600 dark:text-violet-400"
+                  : "bg-muted text-muted-foreground"
+              }`}
+            >
+              <Bot className="h-5 w-5" />
+            </div>
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-semibold text-foreground">
+                  AI Follow-up
+                </span>
+                <span
+                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium ${
+                    followupEnabled
+                      ? "bg-violet-100 text-violet-800 dark:bg-violet-950/60 dark:text-violet-300"
+                      : "bg-muted text-muted-foreground"
+                  }`}
+                >
+                  {followupEnabled ? "● Active" : "○ Off"}
+                </span>
+              </div>
+              <p className="text-xs text-muted-foreground line-clamp-2">
+                {followupEnabled
+                  ? "AI automatically sends follow-up messages on open deals."
+                  : "Automatic AI follow-ups are off for all deals."}
+              </p>
+            </div>
+          </div>
+          <div className="shrink-0 pl-2">
+            <Switch
+              checked={followupEnabled}
+              onCheckedChange={handleToggleFollowup}
+              disabled={togglingFollowup}
             />
           </div>
         </div>
