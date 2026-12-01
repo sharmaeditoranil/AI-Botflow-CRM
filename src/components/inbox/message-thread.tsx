@@ -309,10 +309,12 @@ export function MessageThread({
     [conversationId],
   );
 
-  // Fetch messages whenever the selected conversation changes. Kept
-  // separate from the unread-reset effect so that incoming messages
-  // arriving while the thread is open don't trigger a full refetch —
-  // they only flip hasUnread, which only the reset effect listens to.
+  const INITIAL_MSG_LIMIT = 60;
+  const [hasOlderMessages, setHasOlderMessages] = useState(false);
+  const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
+
+  // Fetch latest 60 messages whenever the selected conversation changes so
+  // long threads open instantaneously instead of downloading thousands of rows.
   useEffect(() => {
     if (!conversationId) return;
 
@@ -321,19 +323,23 @@ export function MessageThread({
 
     (async () => {
       setLoading(true);
+      setHasOlderMessages(false);
 
       const { data, error } = await supabase
         .from("messages")
         .select("*")
         .eq("conversation_id", conversationId)
-        .order("created_at", { ascending: true });
+        .order("created_at", { ascending: false })
+        .limit(INITIAL_MSG_LIMIT);
 
       if (cancelled) return;
 
       if (error) {
         console.error("Failed to fetch messages:", error);
       } else {
-        onMessagesLoadedRef.current(data ?? []);
+        const rows = (data ?? []) as Message[];
+        setHasOlderMessages(rows.length >= INITIAL_MSG_LIMIT);
+        onMessagesLoadedRef.current(rows.slice().reverse());
       }
 
       if (!cancelled) setLoading(false);
@@ -347,6 +353,36 @@ export function MessageThread({
     // realtime is best-effort and any message events sent while the WS
     // was disconnected or throttled are otherwise lost.
   }, [conversationId, resyncToken]);
+
+  const loadOlderMessages = useCallback(async () => {
+    if (!conversationId || loadingOlderMessages || messages.length === 0) return;
+    const oldest = messages[0];
+    if (!oldest?.created_at) return;
+    setLoadingOlderMessages(true);
+    try {
+      const supabase = createClient();
+      const { data, error } = await supabase
+        .from("messages")
+        .select("*")
+        .eq("conversation_id", conversationId)
+        .lt("created_at", oldest.created_at)
+        .order("created_at", { ascending: false })
+        .limit(INITIAL_MSG_LIMIT);
+
+      if (error || !data) return;
+      const older = (data as Message[]).slice().reverse();
+      setHasOlderMessages(older.length >= INITIAL_MSG_LIMIT);
+      if (older.length > 0) {
+        const existingIds = new Set(messages.map((m) => m.id));
+        const uniqueOlder = older.filter((m) => !existingIds.has(m.id));
+        if (uniqueOlder.length > 0) {
+          onMessagesLoadedRef.current([...uniqueOlder, ...messages]);
+        }
+      }
+    } finally {
+      setLoadingOlderMessages(false);
+    }
+  }, [conversationId, loadingOlderMessages, messages]);
 
   // Reactions fetch — pulls the current state from the DB. Kept separate
   // from the channel subscription below so a `resyncToken` bump just
@@ -1223,6 +1259,18 @@ export function MessageThread({
           </div>
         ) : (
           <div className="space-y-4">
+            {hasOlderMessages && (
+              <div className="flex justify-center pb-1">
+                <button
+                  type="button"
+                  disabled={loadingOlderMessages}
+                  onClick={() => void loadOlderMessages()}
+                  className="rounded-full border border-border bg-card/90 px-3.5 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50 shadow-xs transition-colors"
+                >
+                  {loadingOlderMessages ? "Loading older messages…" : "Load older messages"}
+                </button>
+              </div>
+            )}
             {messageGroups.map((group) => (
               <div key={group.date}>
                 {/* Date separator */}

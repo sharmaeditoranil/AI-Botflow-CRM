@@ -29,6 +29,7 @@ import {
   phoneVariants,
   isRecipientNotAllowedError,
 } from '@/lib/whatsapp/phone-utils'
+import { broadcastInboxWriteQueue } from '@/lib/webhooks/status-queue'
 import {
   checkRateLimit,
   rateLimitResponse,
@@ -335,7 +336,9 @@ export async function POST(request: Request) {
 
     // WhatsApp Web: one at a time with a pause, like a person sending —
     // parallel bulk sends get the session cut off by WhatsApp.
-    const SEND_CONCURRENCY = isWaha ? 1 : 10
+    // Cloud API: keep concurrency moderate (5) so bulk broadcasts never
+    // saturate 1-vCPU servers or starve OTP / Inbox requests.
+    const SEND_CONCURRENCY = isWaha ? 1 : 5
     let cursor = 0
     let sessionLost = false
     let wahaSent = 0
@@ -440,17 +443,25 @@ export async function POST(request: Request) {
           sentCount++
           newlySentCount++
 
-          await recordBroadcastMessageInInbox(supabase, {
-            accountId,
-            userId,
-            whatsappConfigId: config.id,
-            phone: recipient.phone,
-            templateName: template_name,
-            templateRow,
-            params: recipient.params ?? [],
-            messageParams: recipient.messageParams,
-            whatsappMessageId: sentMessageId,
-          }).catch(() => {})
+          // Mirror into Inbox asynchronously via a bounded 2-worker queue so
+          // bulk sends never pile up concurrent Postgres writes or stall OTPs.
+          const mirrorDb = supabaseAdmin()
+          broadcastInboxWriteQueue.push(() =>
+            recordBroadcastMessageInInbox(mirrorDb, {
+              accountId,
+              userId,
+              whatsappConfigId: config.id,
+              phone: recipient.phone,
+              templateName: template_name,
+              templateRow,
+              params: recipient.params ?? [],
+              messageParams: recipient.messageParams,
+              whatsappMessageId: sentMessageId!,
+            })
+          )
+          if (!isWaha) {
+            await new Promise((r) => setTimeout(r, 25))
+          }
         } else {
           console.error(
             `Failed to send broadcast to ${recipient.phone}:`,

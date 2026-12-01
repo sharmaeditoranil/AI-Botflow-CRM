@@ -62,7 +62,20 @@ export function createWorkQueue(concurrency: number, onError?: (err: unknown) =>
   }
 }
 
-/** Shared queue for WhatsApp delivery-status updates. */
-export const statusUpdateQueue = createWorkQueue(3, (err) =>
+/**
+ * Shared queue for WhatsApp delivery-status updates.
+ * Concurrency = 1 serializes broadcast_recipients updates cleanly so
+ * concurrent Meta status callbacks never contend on the parent broadcasts
+ * row lock or starve OTPs / Inbox queries on small DB instances.
+ */
+export const statusUpdateQueue = createWorkQueue(1, (err) =>
   console.error('[status-queue] status update failed:', err),
+)
+
+/**
+ * Low-concurrency background queue for mirroring sent broadcast messages
+ * into Inbox conversations/messages so bulk sends don't flood Postgres.
+ */
+export const broadcastInboxWriteQueue = createWorkQueue(2, (err) =>
+  console.error('[broadcast-inbox-queue] inbox mirror failed:', err),
 )

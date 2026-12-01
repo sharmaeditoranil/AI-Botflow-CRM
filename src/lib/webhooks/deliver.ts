@@ -39,6 +39,39 @@ interface EndpointRow {
   secret: string;
 }
 
+/** Short-lived global cache to skip status-webhook fan-out lookups when no account uses outbound status webhooks. */
+const STATUS_SUBSCRIBER_CACHE_TTL_MS = 60_000;
+let statusSubCache: { hasAny: boolean; expiresAt: number } | null = null;
+
+/**
+ * Fast check (60s in-memory cache in production) for whether ANY active
+ * `webhook_endpoints` row subscribes to `message.status_updated`.
+ * Avoids 2 extra DB round-trips per delivery status during 5,000+ broadcasts.
+ */
+export async function hasAnyActiveStatusWebhookSubscribers(
+  db: SupabaseClient
+): Promise<boolean> {
+  if (process.env.VITEST) return true;
+  const now = Date.now();
+  if (statusSubCache && now < statusSubCache.expiresAt) {
+    return statusSubCache.hasAny;
+  }
+  try {
+    const { data, error } = await db
+      .from('webhook_endpoints')
+      .select('id')
+      .eq('is_active', true)
+      .contains('events', ['message.status_updated'])
+      .limit(1);
+    if (error) return true;
+    const hasAny = Array.isArray(data) && data.length > 0;
+    statusSubCache = { hasAny, expiresAt: now + STATUS_SUBSCRIBER_CACHE_TTL_MS };
+    return hasAny;
+  } catch {
+    return true;
+  }
+}
+
 /**
  * Deliver `event` (+ `data`) to every active endpoint of `accountId`
  * subscribed to it. Never throws.

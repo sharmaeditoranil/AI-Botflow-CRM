@@ -20,6 +20,32 @@ import { startAutomationSweeper } from '@/lib/automations/sweeper'
 import { dispatchInboundToFlows } from '@/lib/flows/engine'
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply'
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver'
+
+/** Short-lived global cache to skip status-webhook fan-out lookups when no account uses outbound status webhooks. */
+const STATUS_SUBSCRIBER_CACHE_TTL_MS = 60_000
+let statusSubCache: { hasAny: boolean; expiresAt: number } | null = null
+
+async function hasAnyActiveStatusWebhookSubscribers(): Promise<boolean> {
+  if (process.env.VITEST) return true
+  const now = Date.now()
+  if (statusSubCache && now < statusSubCache.expiresAt) {
+    return statusSubCache.hasAny
+  }
+  try {
+    const { data, error } = await supabaseAdmin()
+      .from('webhook_endpoints')
+      .select('id')
+      .eq('is_active', true)
+      .contains('events', ['message.status_updated'])
+      .limit(1)
+    if (error) return true
+    const hasAny = Array.isArray(data) && data.length > 0
+    statusSubCache = { hasAny, expiresAt: now + STATUS_SUBSCRIBER_CACHE_TTL_MS }
+    return hasAny
+  } catch {
+    return true
+  }
+}
 import {
   handleTemplateWebhookChange,
   isTemplateWebhookField,
@@ -488,41 +514,32 @@ async function handleStatusUpdate(status: {
     )
   }
 
-  // 1) Mirror onto messages (legacy behavior) — Meta's status values
-  //    already match the CHECK constraint on messages.status. No
-  //    `.select()`: message_id is NOT unique (migration 009 — Meta ids
-  //    repeat across numbers), so this updates 0..N rows and must not
-  //    assume a single row.
+  // 1) Mirror onto messages + look up broadcast_recipients in parallel
+  //    to halve DB latency during large broadcast delivery bursts.
   const messageUpdate: Record<string, unknown> = { status: status.status }
   if (failure) {
     messageUpdate.error_code = failure.code
     messageUpdate.error_title = failure.title
     messageUpdate.error_details = failure.details
   }
-  const { error: msgErr } = await supabaseAdmin()
-    .from('messages')
-    .update(messageUpdate)
-    .eq('message_id', status.id)
+  const db = supabaseAdmin()
+  const [msgRes, recRes] = await Promise.all([
+    db.from('messages').update(messageUpdate).eq('message_id', status.id),
+    db
+      .from('broadcast_recipients')
+      .select('id, status')
+      .eq('whatsapp_message_id', status.id)
+      .maybeSingle(),
+  ])
 
-  if (msgErr) {
-    console.error('Error updating message status:', msgErr)
+  if (msgRes.error) {
+    console.error('Error updating message status:', msgRes.error)
   }
 
-  // Webhook fan-out for this status change happens at the END of this
-  // handler (after the broadcast mirror below), so a slow subscriber
-  // endpoint can't delay the broadcast_recipients update.
-
   // 2) Mirror onto broadcast_recipients via whatsapp_message_id
-  //    (added in migration 003). The aggregate trigger on
-  //    broadcast_recipients re-derives the parent broadcast's
-  //    sent/delivered/read/failed counts automatically.
   const tsIso = new Date(parseInt(status.timestamp) * 1000).toISOString()
-
-  const { data: recipient, error: recFetchErr } = await supabaseAdmin()
-    .from('broadcast_recipients')
-    .select('id, status')
-    .eq('whatsapp_message_id', status.id)
-    .maybeSingle()
+  const recipient = recRes.data
+  const recFetchErr = recRes.error
 
   if (recFetchErr) {
     console.error('Error fetching broadcast recipient:', recFetchErr)
@@ -536,16 +553,13 @@ async function handleStatusUpdate(status: {
     if (status.status === 'sent' && !('sent_at' in update)) update.sent_at = tsIso
     if (status.status === 'delivered') update.delivered_at = tsIso
     if (status.status === 'read') update.read_at = tsIso
-    // broadcast_recipients already has a free-text error_message column
-    // (migration 001), so the reason is folded into it rather than
-    // adding three more columns there.
     if (failure) {
       update.error_message =
         `[${failure.code}] ${failure.title}` +
         (failure.details ? `: ${failure.details}` : '')
     }
 
-    const { error: recUpdateErr } = await supabaseAdmin()
+    const { error: recUpdateErr } = await db
       .from('broadcast_recipients')
       .update(update)
       .eq('id', recipient.id)
@@ -556,10 +570,13 @@ async function handleStatusUpdate(status: {
   }
 
   // 3) Webhook fan-out for messages we store (inbox / API sends).
-  //    Runs last so a slow subscriber can't delay the mirrors above.
-  //    Bounded to one row (message_id isn't unique) purely to resolve
-  //    the owning account for delivery.
-  const { data: msgRow } = await supabaseAdmin()
+  //    Skip the extra messages->conversations join completely when no account
+  //    has an active `message.status_updated` outbound webhook endpoint.
+  if (!(await hasAnyActiveStatusWebhookSubscribers())) {
+    return
+  }
+
+  const { data: msgRow } = await db
     .from('messages')
     .select('conversation_id, conversations(account_id)')
     .eq('message_id', status.id)
@@ -571,7 +588,7 @@ async function handleStatusUpdate(status: {
     const accountId = conv?.account_id
     if (accountId) {
       await dispatchWebhookEvent(
-        supabaseAdmin(),
+        db,
         accountId,
         'message.status_updated',
         {

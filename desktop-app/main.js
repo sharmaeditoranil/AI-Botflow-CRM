@@ -9,6 +9,10 @@ const path = require('path')
 const fs = require('fs')
 const { startUpdates } = require('./updater')
 
+// GPU rasterization + keep background renderer responsive for live unread badges & notifications
+app.commandLine.appendSwitch('enable-gpu-rasterization')
+app.commandLine.appendSwitch('disable-renderer-backgrounding')
+
 const APP_URL = 'https://dash.aibotflow.in/inbox'
 
 // Pages that belong inside the app window.

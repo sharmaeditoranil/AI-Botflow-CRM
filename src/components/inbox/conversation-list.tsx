@@ -58,11 +58,12 @@ function getAvatarColor(name: string) {
   return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
 }
 
-const FAST_INITIAL_BATCH = 40;
-const BG_BATCH_SIZE = 400;
+const FAST_INITIAL_BATCH = 60;
+const PAGE_BATCH_SIZE = 60;
+const SOCIAL_SYNC_COOLDOWN_MS = 3 * 60 * 1000;
 let cachedUserId: string | null = null;
 let cachedConversations: Conversation[] = [];
-let backgroundFullLoadDone = false;
+let lastSocialSyncAt = 0;
 
 function formatWhatsAppTime(dateStr?: string) {
   if (!dateStr) return "";
@@ -98,6 +99,10 @@ export function ConversationList({
 
   const [search, setSearch] = useState("");
   const [visibleLimit, setVisibleLimit] = useState(80);
+  const [hasMoreRemote, setHasMoreRemote] = useState(true);
+  const [loadingMoreRemote, setLoadingMoreRemote] = useState(false);
+  const [searchingRemote, setSearchingRemote] = useState(false);
+  const nextOffsetRef = useRef<number>(FAST_INITIAL_BATCH);
   const [initialLoading, setInitialLoading] = useState(
     () => conversations.length === 0 && cachedConversations.length === 0
   );
@@ -189,8 +194,9 @@ export function ConversationList({
 
     (async () => {
       try {
-        // 1. Stage 1: Fetch top 40 most recent conversations + all FB/IG social conversations in parallel
-        const [firstRes, socialRes] = await Promise.all([
+        // 1. Fast Initial Load: top 60 recent chats + all unread chats + recent FB/IG chats in parallel.
+        //    Does NOT bulk-download thousands of old broadcast conversations on mount.
+        const [firstRes, unreadRes, socialRes] = await Promise.all([
           supabase
             .from("conversations")
             .select(CONVERSATION_SELECT)
@@ -200,9 +206,15 @@ export function ConversationList({
           supabase
             .from("conversations")
             .select(CONVERSATION_SELECT)
+            .gt("unread_count", 0)
+            .order("last_message_at", { ascending: false })
+            .limit(100),
+          supabase
+            .from("conversations")
+            .select(CONVERSATION_SELECT)
             .in("channel", ["facebook", "instagram"])
             .order("last_message_at", { ascending: false })
-            .limit(200),
+            .limit(60),
         ]);
 
         if (cancelled) return;
@@ -211,107 +223,57 @@ export function ConversationList({
         const firstBatch = normalizeConversations(
           (firstRes.data ?? []) as Parameters<typeof normalizeConversations>[0]
         );
+        const unreadBatch = normalizeConversations(
+          (unreadRes.data ?? []) as Parameters<typeof normalizeConversations>[0]
+        );
         const socialBatch = normalizeConversations(
           (socialRes.data ?? []) as Parameters<typeof normalizeConversations>[0]
         );
 
         const seenIds = new Set(firstBatch.map((c) => c.id));
         const mergedInitial = [...firstBatch];
-        for (const sc of socialBatch) {
-          if (!seenIds.has(sc.id)) {
-            seenIds.add(sc.id);
-            mergedInitial.push(sc);
+        for (const extra of [...unreadBatch, ...socialBatch]) {
+          if (!seenIds.has(extra.id)) {
+            seenIds.add(extra.id);
+            mergedInitial.push(extra);
           }
         }
+
+        nextOffsetRef.current = firstBatch.length;
+        setHasMoreRemote(firstBatch.length >= FAST_INITIAL_BATCH);
 
         onConversationsLoadedRef.current(mergedInitial);
         setInitialLoading(false);
 
         try {
-          localStorage.setItem(storageKey, JSON.stringify(mergedInitial.slice(0, 120)));
+          localStorage.setItem(storageKey, JSON.stringify(mergedInitial.slice(0, 80)));
         } catch {
           // Ignore storage quota errors
         }
 
-        // Fire-and-forget live Graph API sync for Facebook Messenger & Instagram DMs
-        void fetch("/api/meta/social/sync", { method: "POST" })
-          .then((r) => (r.ok ? r.json() : null))
-          .then(async (syncJson) => {
-            if (cancelled || !syncJson) return;
-            if (syncJson.syncedThreads > 0 || syncJson.syncedMessages > 0) {
-              const { data: freshSocial } = await supabase
-                .from("conversations")
-                .select(CONVERSATION_SELECT)
-                .in("channel", ["facebook", "instagram"])
-                .order("last_message_at", { ascending: false })
-                .limit(200);
-              if (!cancelled && freshSocial) {
-                const normalizedFresh = normalizeConversations(
-                  freshSocial as Parameters<typeof normalizeConversations>[0]
-                );
-                onConversationsLoadedRef.current(normalizedFresh);
+        // Throttled live Graph API sync for Facebook Messenger & Instagram DMs (max once per 3 min)
+        if (Date.now() - lastSocialSyncAt > SOCIAL_SYNC_COOLDOWN_MS) {
+          lastSocialSyncAt = Date.now();
+          void fetch("/api/meta/social/sync", { method: "POST" })
+            .then((r) => (r.ok ? r.json() : null))
+            .then(async (syncJson) => {
+              if (cancelled || !syncJson) return;
+              if (syncJson.syncedThreads > 0 || syncJson.syncedMessages > 0) {
+                const { data: freshSocial } = await supabase
+                  .from("conversations")
+                  .select(CONVERSATION_SELECT)
+                  .in("channel", ["facebook", "instagram"])
+                  .order("last_message_at", { ascending: false })
+                  .limit(60);
+                if (!cancelled && freshSocial) {
+                  const normalizedFresh = normalizeConversations(
+                    freshSocial as Parameters<typeof normalizeConversations>[0]
+                  );
+                  onConversationsLoadedRef.current(normalizedFresh);
+                }
               }
-            }
-          })
-          .catch(() => {});
-
-        // If fewer than FAST_INITIAL_BATCH rows exist, or if we already finished the full
-        // background load in this session (and this is just a tab-focus resync), we're done!
-        if (
-          firstBatch.length < FAST_INITIAL_BATCH ||
-          (resyncToken > 0 && backgroundFullLoadDone && cachedUserId === userId)
-        ) {
-          backgroundFullLoadDone = true;
-          return;
-        }
-
-        // 2. Stage 2: Slowly & silently load older conversations in background batches
-        let offset = FAST_INITIAL_BATCH;
-
-        while (!cancelled) {
-          // Yield to browser main thread so scrolling/clicking is 100% smooth
-          await new Promise((resolve) => setTimeout(resolve, 100));
-          if (cancelled) return;
-
-          const { data: batchRows, error: batchErr } = await supabase
-            .from("conversations")
-            .select(CONVERSATION_SELECT)
-            .order("last_message_at", { ascending: false })
-            .order("id", { ascending: false })
-            .range(offset, offset + BG_BATCH_SIZE - 1);
-
-          if (cancelled) return;
-          if (batchErr) {
-            console.error("Background conversations batch error:", batchErr.message);
-            break;
-          }
-
-          const rows = (batchRows ?? []) as Parameters<typeof normalizeConversations>[0];
-          if (rows.length === 0) {
-            backgroundFullLoadDone = true;
-            break;
-          }
-
-          const normalizedBatch = normalizeConversations(rows);
-          const fresh: Conversation[] = [];
-          for (const item of normalizedBatch) {
-            if (!seenIds.has(item.id)) {
-              seenIds.add(item.id);
-              fresh.push(item);
-            }
-          }
-          // Hand over only this batch's new rows. Re-sending the rows
-          // loaded at mount put their (by now stale) unread counts back
-          // on chats the user had read since — the badge reappeared
-          // after moving to another chat until a page refresh.
-          if (fresh.length > 0) onConversationsLoadedRef.current(fresh);
-
-          if (rows.length < BG_BATCH_SIZE) {
-            backgroundFullLoadDone = true;
-            break;
-          }
-
-          offset += rows.length;
+            })
+            .catch(() => {});
         }
       } catch (error: unknown) {
         if (cancelled) return;
@@ -330,6 +292,122 @@ export function ConversationList({
       cancelled = true;
     };
   }, [resyncToken, userId]);
+
+  // On-demand pagination: load next 60 older conversations when scrolling near bottom
+  const loadMoreConversations = useCallback(async () => {
+    if (loadingMoreRemote || !hasMoreRemote) return;
+    setLoadingMoreRemote(true);
+    try {
+      const supabase = createClient();
+      const from = nextOffsetRef.current;
+      const to = from + PAGE_BATCH_SIZE - 1;
+      const { data, error } = await supabase
+        .from("conversations")
+        .select(CONVERSATION_SELECT)
+        .order("last_message_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to);
+
+      if (error || !data) return;
+      const normalized = normalizeConversations(
+        data as Parameters<typeof normalizeConversations>[0]
+      );
+      nextOffsetRef.current = from + normalized.length;
+      if (normalized.length < PAGE_BATCH_SIZE) {
+        setHasMoreRemote(false);
+      }
+      if (normalized.length > 0) {
+        onConversationsLoadedRef.current(normalized);
+        setVisibleLimit((prev) => prev + normalized.length);
+      }
+    } finally {
+      setLoadingMoreRemote(false);
+    }
+  }, [loadingMoreRemote, hasMoreRemote]);
+
+  // Instant debounced server-side search across ALL contacts & conversations
+  useEffect(() => {
+    const q = search.trim();
+    if (q.length < 2) {
+      setSearchingRemote(false);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setSearchingRemote(true);
+      try {
+        const supabase = createClient();
+        const escaped = q.replace(/[%_]/g, "\\$&");
+        const pattern = `%${escaped}%`;
+
+        // Find matching contacts by name or phone + conversations by last_message_text in parallel
+        const [contactsRes, textConvsRes] = await Promise.all([
+          supabase
+            .from("contacts")
+            .select("id")
+            .or(`name.ilike.${pattern},phone.ilike.${pattern}`)
+            .limit(40),
+          supabase
+            .from("conversations")
+            .select(CONVERSATION_SELECT)
+            .ilike("last_message_text", pattern)
+            .order("last_message_at", { ascending: false })
+            .limit(40),
+        ]);
+
+        if (cancelled) return;
+
+        const merged: Conversation[] = [];
+        const seen = new Set<string>();
+
+        if (textConvsRes.data) {
+          for (const c of normalizeConversations(
+            textConvsRes.data as Parameters<typeof normalizeConversations>[0]
+          )) {
+            if (!seen.has(c.id)) {
+              seen.add(c.id);
+              merged.push(c);
+            }
+          }
+        }
+
+        const contactIds = (contactsRes.data ?? []).map((c: { id: string }) => c.id);
+        if (contactIds.length > 0) {
+          const { data: contactConvs } = await supabase
+            .from("conversations")
+            .select(CONVERSATION_SELECT)
+            .in("contact_id", contactIds)
+            .order("last_message_at", { ascending: false })
+            .limit(50);
+
+          if (!cancelled && contactConvs) {
+            for (const c of normalizeConversations(
+              contactConvs as Parameters<typeof normalizeConversations>[0]
+            )) {
+              if (!seen.has(c.id)) {
+                seen.add(c.id);
+                merged.push(c);
+              }
+            }
+          }
+        }
+
+        if (!cancelled && merged.length > 0) {
+          onConversationsLoadedRef.current(merged);
+        }
+      } catch {
+        // Ignore search errors; local filter still shows loaded results
+      } finally {
+        if (!cancelled) setSearchingRemote(false);
+      }
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [search]);
 
   useEffect(() => {
     const supabase = createClient();
@@ -883,11 +961,12 @@ export function ConversationList({
       <div
         onScroll={(e) => {
           const el = e.currentTarget;
-          if (
-            visibleLimit < filtered.length &&
-            el.scrollTop + el.clientHeight >= el.scrollHeight - 400
-          ) {
-            setVisibleLimit((prev) => Math.min(prev + 100, filtered.length));
+          if (el.scrollTop + el.clientHeight >= el.scrollHeight - 400) {
+            if (visibleLimit < filtered.length) {
+              setVisibleLimit((prev) => Math.min(prev + 100, filtered.length));
+            } else if (hasMoreRemote && !loadingMoreRemote && !search.trim()) {
+              void loadMoreConversations();
+            }
           }
         }}
         className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden w-full max-w-full [-webkit-overflow-scrolling:touch] overscroll-y-contain [touch-action:pan-y] pb-24"
@@ -934,24 +1013,43 @@ export function ConversationList({
             )}
           </div>
         ) : (
-          filtered.slice(0, visibleLimit).map((conv) => (
-            <ConversationItem
-              key={conv.id}
-              conversation={conv}
-              contact={conv.contact}
-              isActive={conv.id === activeConversationId}
-              onSelect={handleSelect}
-              t={t}
-              numberLabel={
-                multiNumber && (conv.channel || "whatsapp") === "whatsapp"
-                  ? (() => {
-                      const n = numberById(conv.whatsapp_config_id);
-                      return n ? numberName(n) : t("removedNumber");
-                    })()
-                  : null
-              }
-            />
-          ))
+          <>
+            {filtered.slice(0, visibleLimit).map((conv) => (
+              <ConversationItem
+                key={conv.id}
+                conversation={conv}
+                contact={conv.contact}
+                isActive={conv.id === activeConversationId}
+                onSelect={handleSelect}
+                t={t}
+                numberLabel={
+                  multiNumber && (conv.channel || "whatsapp") === "whatsapp"
+                    ? (() => {
+                        const n = numberById(conv.whatsapp_config_id);
+                        return n ? numberName(n) : t("removedNumber");
+                      })()
+                    : null
+                }
+              />
+            ))}
+            {searchingRemote && (
+              <div className="py-3 text-center text-xs text-muted-foreground">
+                Searching all contacts…
+              </div>
+            )}
+            {!search.trim() && hasMoreRemote && (
+              <div className="px-4 py-3 text-center">
+                <button
+                  type="button"
+                  disabled={loadingMoreRemote}
+                  onClick={() => void loadMoreConversations()}
+                  className="w-full rounded-lg border border-border/60 bg-muted/40 py-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50 transition-colors"
+                >
+                  {loadingMoreRemote ? "Loading older chats…" : "Load older chats"}
+                </button>
+              </div>
+            )}
+          </>
         )}
       </div>
 

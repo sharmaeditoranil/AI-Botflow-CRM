@@ -785,13 +785,22 @@ export async function recordBroadcastMessageInInbox(
 
     if (!contactId) return;
 
-    const config = await resolveWhatsAppNumber(
-      db,
-      input.accountId,
-      whatsappConfigId,
-      'id, user_id'
-    );
-    if (!config) return;
+    // Avoid redundant whatsapp_config DB lookup on every broadcast recipient
+    // when the caller already passed both whatsappConfigId and userId.
+    let resolvedConfigId = whatsappConfigId;
+    let resolvedUserId = userId;
+    if (!resolvedConfigId || !resolvedUserId) {
+      const config = await resolveWhatsAppNumber(
+        db,
+        input.accountId,
+        whatsappConfigId,
+        'id, user_id'
+      );
+      if (!config) return;
+      resolvedConfigId = config.id;
+      resolvedUserId = resolvedUserId || config.user_id;
+    }
+    const config = { id: resolvedConfigId, user_id: resolvedUserId };
 
     const ownerUserId = userId || (config as { user_id?: string }).user_id;
     if (!ownerUserId) return;

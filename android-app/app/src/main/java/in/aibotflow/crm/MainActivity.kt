@@ -271,6 +271,7 @@ class MainActivity : AppCompatActivity() {
         val settings = binding.webView.settings
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
+        settings.databaseEnabled = true
         settings.useWideViewPort = true
         settings.loadWithOverviewMode = true
         settings.setSupportZoom(false)
@@ -279,10 +280,12 @@ class MainActivity : AppCompatActivity() {
         settings.allowFileAccess = true
         settings.allowContentAccess = true
         settings.cacheMode = WebSettings.LOAD_DEFAULT
+        // Hardware-accelerated GPU compositing for smooth 60fps inbox scrolling
+        binding.webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
 
         // Append custom app identifier to User-Agent
         val defaultUserAgent = settings.userAgentString
-        settings.userAgentString = "$defaultUserAgent AIBotflowCRM/1.0.3 (Android)"
+        settings.userAgentString = "$defaultUserAgent AIBotflowCRM/1.1.0 (Android)"
 
         // Enable cookies
         val cookieManager = CookieManager.getInstance()
