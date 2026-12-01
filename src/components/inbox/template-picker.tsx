@@ -164,26 +164,31 @@ export function TemplatePicker({
 
   function pickTemplate(template: MessageTemplate) {
     const slots = collectVariableSlots(template);
-    const isMedia = ["image", "document", "video"].includes(template.header_type || "");
+    const isMedia = ["image", "document", "video"].includes(
+      (template.header_type || "").toLowerCase(),
+    );
+    const isMetaTempUrl = (u?: string | null) =>
+      !!u && /(?:scontent\.whatsapp\.net|fbcdn\.net|lookaside\.fbsbx\.com)/i.test(u);
+
+    // Never treat Meta's expiring review CDN handle (`scontent.whatsapp.net` / `fbcdn.net`)
+    // as a valid prefilled send-time media URL — Meta rejects expired review handles at send time.
     const defaultMedia =
-      template.header_media_url ||
-      (template.header_handle && /^https?:\/\//i.test(template.header_handle)
-        ? template.header_handle
-        : "");
+      template.header_media_url && !isMetaTempUrl(template.header_media_url)
+        ? template.header_media_url
+        : "";
     setHeaderMediaUrl(defaultMedia);
     setUploadedName("");
 
+    // Always open the configuration/upload dialog for ANY media template (image/video/document)
+    // so the user can upload, preview, or verify the attachment before sending.
     const noInputsNeeded =
+      !isMedia &&
       slots.bodyVars.length === 0 &&
       slots.headerVarCount === 0 &&
-      slots.urlButtonSlots.length === 0 &&
-      (!isMedia || defaultMedia.length > 0);
+      slots.urlButtonSlots.length === 0;
 
     if (noInputsNeeded) {
-      onSelect(template, {
-        body: [],
-        ...(defaultMedia ? { headerMediaUrl: defaultMedia } : {}),
-      });
+      onSelect(template, { body: [] });
       handleOpenChange(false);
       return;
     }
@@ -211,8 +216,9 @@ export function TemplatePicker({
     () => (selected ? collectVariableSlots(selected) : null),
     [selected],
   );
+  const selectedHeaderType = (selected?.header_type || "").toLowerCase();
   const isSelectedMedia =
-    !!selected && ["image", "document", "video"].includes(selected.header_type || "");
+    !!selected && ["image", "document", "video"].includes(selectedHeaderType);
   const canConfirm =
     !!selected &&
     !!slots &&
@@ -273,6 +279,14 @@ export function TemplatePicker({
                         <Badge className="border border-primary/30 bg-primary/20 text-[10px] text-primary">
                           {t.category}
                         </Badge>
+                        {t.header_type && ["image", "video", "document"].includes(t.header_type.toLowerCase()) && (
+                          <Badge
+                            variant="outline"
+                            className="border-amber-500/40 bg-amber-500/10 text-[10px] uppercase text-amber-600 dark:text-amber-300"
+                          >
+                            {t.header_type}
+                          </Badge>
+                        )}
                         {t.language && (
                           <span className="text-[10px] uppercase text-muted-foreground">
                             {t.language}
@@ -303,13 +317,13 @@ export function TemplatePicker({
               )}
             </div>
             {isSelectedMedia && (
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <Label className="text-xs text-popover-foreground">
-                  {selected?.header_type === "document"
-                    ? "Document URL (PDF link)"
-                    : selected?.header_type === "image"
-                      ? "Image URL"
-                      : "Video URL"}
+                  {selectedHeaderType === "document"
+                    ? "Document Attachment / URL (PDF)"
+                    : selectedHeaderType === "image"
+                      ? "Image Attachment / URL"
+                      : "Video Attachment / URL (MP4)"}
                 </Label>
                 <div className="flex gap-2">
                   <Input
@@ -318,7 +332,13 @@ export function TemplatePicker({
                       setHeaderMediaUrl(e.target.value);
                       setUploadedName("");
                     }}
-                    placeholder="https://example.com/file.pdf"
+                    placeholder={
+                      selectedHeaderType === "video"
+                        ? "https://example.com/video.mp4"
+                        : selectedHeaderType === "image"
+                          ? "https://example.com/image.jpg"
+                          : "https://example.com/file.pdf"
+                    }
                     className="min-w-0 flex-1 border-border bg-muted text-foreground placeholder:text-muted-foreground"
                   />
                   <Button
@@ -330,23 +350,29 @@ export function TemplatePicker({
                     onClick={() => mediaInputRef.current?.click()}
                   >
                     {uploadingMedia ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
-                    {uploadingMedia ? "Uploading…" : "Upload"}
+                    {uploadingMedia
+                      ? "Uploading…"
+                      : selectedHeaderType === "video"
+                        ? "Upload Video"
+                        : selectedHeaderType === "image"
+                          ? "Upload Image"
+                          : "Upload File"}
                   </Button>
                   <input
                     ref={mediaInputRef}
                     type="file"
                     className="hidden"
                     accept={
-                      selected?.header_type === "image"
-                        ? "image/jpeg,image/png"
-                        : selected?.header_type === "video"
-                          ? "video/mp4,video/3gpp"
+                      selectedHeaderType === "image"
+                        ? "image/jpeg,image/png,.jpg,.jpeg,.png"
+                        : selectedHeaderType === "video"
+                          ? "video/mp4,video/3gpp,.mp4,.3gp"
                           : "application/pdf,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt"
                     }
                     onChange={async (e) => {
                       const file = e.target.files?.[0];
                       e.target.value = "";
-                      const kind = selected?.header_type as "image" | "video" | "document" | undefined;
+                      const kind = selectedHeaderType as "image" | "video" | "document" | undefined;
                       if (!file || !kind) return;
                       const max = MEDIA_MAX_BYTES_BY_KIND[kind];
                       if (file.size > max) {
@@ -371,18 +397,26 @@ export function TemplatePicker({
                 <p className="text-[11px] text-muted-foreground">
                   {uploadedName
                     ? `Uploaded: ${uploadedName}`
-                    : selected?.header_type === "image"
+                    : selectedHeaderType === "image"
                       ? "Upload a JPG/PNG (max 5 MB) or paste a public link."
-                      : selected?.header_type === "video"
-                        ? "Upload an MP4 (max 16 MB) or paste a public link."
+                      : selectedHeaderType === "video"
+                        ? "Upload an MP4 video (max 16 MB) or paste a public video link."
                         : "Upload a PDF/document (max 16 MB) or paste a public link."}
                 </p>
-                {selected?.header_type === "image" && /^https?:\/\//.test(headerMediaUrl) && (
+                {selectedHeaderType === "image" && /^https?:\/\//.test(headerMediaUrl) && (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={headerMediaUrl}
                     alt=""
                     className="mt-1 max-h-28 rounded-md border border-border object-contain"
+                  />
+                )}
+                {selectedHeaderType === "video" && /^https?:\/\//.test(headerMediaUrl) && (
+                  <video
+                    src={headerMediaUrl}
+                    controls
+                    playsInline
+                    className="mt-1 max-h-36 w-full rounded-md border border-border bg-black"
                   />
                 )}
               </div>
