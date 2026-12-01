@@ -26,6 +26,7 @@ import { useDashboardShell } from "../dashboard-shell";
 import { MobileBottomNav } from "@/components/layout/mobile-bottom-nav";
 import { triggerMobileNotification } from "@/lib/mobile-notify";
 import { playNotificationSound } from "@/lib/notifications/sound";
+import { dispatchConversationRead } from "@/hooks/use-total-unread";
 
 // Remembers the agent's show/hide choice for the desktop contact panel
 // across reloads and sessions (device-scoped, like the theme prefs).
@@ -838,6 +839,9 @@ function InboxPageInner() {
             : c,
         ),
       );
+      if ((Number(conv.unread_count) || 0) > 0) {
+        dispatchConversationRead(conv.id);
+      }
       // Record the selection on the deep-link ref BEFORE we change the
       // URL.
       autoSelectedForDeepLinkRef.current = conv.id;

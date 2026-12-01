@@ -1,26 +1,29 @@
 /**
- * Mobile Notification Bridge
+ * Native Mobile & Desktop Notification / App-Badge Bridge
  *
  * Calls the native Android bridge (injected via addJavascriptInterface)
- * to show a push notification and/or play a sound when a new message arrives.
- *
- * On web (non-Android), falls back to the Web Notifications API if permission
- * has been granted — the same path the existing BrowserNotificationsListener uses.
- *
- * Usage:
- *   triggerMobileNotification({ title: "John Doe", body: "Hello!" });
- *   playMobileNotificationSound();
+ * and Electron Desktop preload bridge (`window.aibotflowDesktop`) to:
+ *   - show native push notifications
+ *   - play notification sounds
+ *   - update the unread message count badge directly on the app icon / logo
  */
 
 interface AndroidBridge {
   showNotification: (title: string, body: string) => void;
   playNotificationSound: () => void;
   isAndroid: () => boolean;
+  setUnreadCount?: (count: number) => void;
+}
+
+interface DesktopBridge {
+  platform: string;
+  setUnreadCount?: (count: number, badgePngDataUrl?: string | null) => void;
 }
 
 declare global {
   interface Window {
     AndroidBridge?: AndroidBridge;
+    aibotflowDesktop?: DesktopBridge;
   }
 }
 
@@ -28,6 +31,43 @@ declare global {
 export function isAndroidApp(): boolean {
   if (typeof window === "undefined") return false;
   return typeof window.AndroidBridge?.isAndroid === "function";
+}
+
+/** Returns true when running inside the AI Botflow Electron Desktop app */
+export function isDesktopApp(): boolean {
+  if (typeof window === "undefined") return false;
+  return typeof window.aibotflowDesktop === "object" && window.aibotflowDesktop !== null;
+}
+
+/**
+ * Sync the unread message badge count to the native Android launcher icon
+ * and/or Electron Desktop Dock/Taskbar icon. Passing 0 clears the badge.
+ */
+export function syncNativeAppBadge(
+  count: number,
+  badgePngDataUrl?: string | null,
+): void {
+  if (typeof window === "undefined") return;
+  const safeCount = Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
+
+  try {
+    if (typeof window.AndroidBridge?.setUnreadCount === "function") {
+      window.AndroidBridge.setUnreadCount(safeCount);
+    }
+  } catch {
+    // Ignore — Android bridge may be an older APK without setUnreadCount
+  }
+
+  try {
+    if (typeof window.aibotflowDesktop?.setUnreadCount === "function") {
+      window.aibotflowDesktop.setUnreadCount(
+        safeCount,
+        safeCount > 0 ? (badgePngDataUrl ?? null) : null,
+      );
+    }
+  } catch {
+    // Ignore — Desktop preload may be an older shell version
+  }
 }
 
 /**
@@ -69,7 +109,7 @@ export function triggerMobileNotification(opts: {
   // Web Notification API fallback (desktop browser)
   if ("Notification" in window && Notification.permission === "granted") {
     try {
-      new Notification(title, { body, icon: "/icons/icon-192.png" });
+      new Notification(title, { body, icon: "/brand/app-icon-192.png" });
     } catch {
       // Ignore
     }

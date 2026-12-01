@@ -52,6 +52,23 @@ export function PipelineBoard({
       const bucket = map.get(deal.stage_id);
       if (bucket) bucket.push(deal);
     }
+    // Always keep the latest created/updated/moved deal at the top of every stage column.
+    const latestMs = (d: Deal) => {
+      const updated = d.updated_at ? new Date(d.updated_at).getTime() : 0;
+      const created = d.created_at ? new Date(d.created_at).getTime() : 0;
+      return Math.max(Number.isFinite(updated) ? updated : 0, Number.isFinite(created) ? created : 0);
+    };
+    const createdMs = (d: Deal) => {
+      const created = d.created_at ? new Date(d.created_at).getTime() : 0;
+      return Number.isFinite(created) ? created : 0;
+    };
+    for (const bucket of map.values()) {
+      bucket.sort((a, b) => {
+        const diff = latestMs(b) - latestMs(a);
+        if (diff !== 0) return diff;
+        return createdMs(b) - createdMs(a);
+      });
+    }
     return map;
   }, [sortedStages, deals]);
 

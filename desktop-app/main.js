@@ -4,7 +4,7 @@
 // CRM stays in the app, sign-in (Google / Facebook) happens inside it,
 // and every other link opens in the default browser.
 
-const { app, BrowserWindow, Menu, session, shell } = require('electron')
+const { app, BrowserWindow, ipcMain, Menu, nativeImage, session, shell } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const { startUpdates } = require('./updater')
@@ -62,6 +62,58 @@ function saveBounds(win) {
 
 // ---------- main window ----------
 let mainWindow = null
+let lastUnreadCount = 0
+
+function applyUnreadBadge(rawCount, badgePngDataUrl = null) {
+  const count =
+    typeof rawCount === 'number' && Number.isFinite(rawCount) && rawCount > 0
+      ? Math.floor(rawCount)
+      : 0
+  const badgeText = count > 99 ? '99+' : count > 0 ? String(count) : ''
+
+  if (process.platform === 'darwin') {
+    app.dock?.setBadge(badgeText)
+    if (count > lastUnreadCount && mainWindow && !mainWindow.isFocused()) {
+      app.dock?.bounce('informational')
+    }
+  } else if (process.platform === 'win32') {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (count > 0) {
+        if (badgePngDataUrl) {
+          try {
+            const img = nativeImage.createFromDataURL(badgePngDataUrl)
+            if (!img.isEmpty()) {
+              mainWindow.setOverlayIcon(
+                img,
+                `${count} unread message${count === 1 ? '' : 's'}`,
+              )
+            }
+          } catch {
+            // ignore invalid data URL
+          }
+        }
+        if (count > lastUnreadCount && !mainWindow.isFocused()) {
+          mainWindow.flashFrame(true)
+        }
+      } else {
+        mainWindow.setOverlayIcon(null, '')
+        mainWindow.flashFrame(false)
+      }
+    }
+  } else if (typeof app.setBadgeCount === 'function') {
+    app.setBadgeCount(count)
+  }
+
+  lastUnreadCount = count
+}
+
+ipcMain.on('unread-count', (_event, payload) => {
+  if (!payload || typeof payload !== 'object') {
+    applyUnreadBadge(0, null)
+    return
+  }
+  applyUnreadBadge(payload.count, payload.badgePngDataUrl)
+})
 
 function createWindow() {
   const bounds = loadBounds()
@@ -120,12 +172,29 @@ function createWindow() {
     mainWindow.loadFile(path.join(__dirname, 'offline.html'), { query: { url: url || APP_URL } })
   })
 
-  // Unread count in the title ("(3) Inbox") → dock / taskbar badge.
+  // Clear badge whenever user lands on login/signup (signed out)
+  wc.on('did-navigate', (_event, url) => {
+    try {
+      const p = new URL(url).pathname
+      if (p.startsWith('/login') || p.startsWith('/signup')) {
+        applyUnreadBadge(0, null)
+      }
+    } catch {
+      // ignore
+    }
+  })
+
+  // Fallback: unread count in the title ("(3) Inbox") → dock / taskbar badge.
   wc.on('page-title-updated', (_event, title) => {
-    const m = /^\((\d+)\)/.exec(title)
+    const m = /^\((\d+)\+?\)/.exec(title)
     const count = m ? Number(m[1]) : 0
-    if (process.platform === 'darwin') app.dock.setBadge(count ? String(count) : '')
-    else if (count && !mainWindow.isFocused()) mainWindow.flashFrame(true)
+    if (process.platform === 'darwin') {
+      applyUnreadBadge(count, null)
+    } else if (count === 0) {
+      applyUnreadBadge(0, null)
+    } else if (count > lastUnreadCount && !mainWindow.isFocused()) {
+      mainWindow.flashFrame(true)
+    }
   })
   mainWindow.on('focus', () => mainWindow.flashFrame(false))
 

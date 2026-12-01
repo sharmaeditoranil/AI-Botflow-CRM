@@ -205,6 +205,15 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
           >
             <div className="relative flex items-center justify-center">
               <BrandLogo size={32} variant="glow" priority />
+              {totalUnread > 0 && (
+                <span
+                  aria-label={t("unreadConversations", { count: totalUnread })}
+                  title={`${totalUnread} unread message${totalUnread === 1 ? "" : "s"}`}
+                  className="absolute -top-1.5 -right-1.5 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-card shadow-sm"
+                >
+                  {totalUnread > 99 ? "99+" : totalUnread}
+                </span>
+              )}
             </div>
             <div className="flex flex-col">
               <span className="text-sm font-bold tracking-tight text-foreground group-hover:text-primary transition-colors">
@@ -238,8 +247,8 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
                     pathname === item.href ||
                     (item.href !== "/dashboard" && pathname.startsWith(item.href));
 
-                  const showUnreadDot =
-                    item.href === "/inbox" && totalUnread > 0 && !isActive;
+                  const showInboxUnreadCount =
+                    item.href === "/inbox" && totalUnread > 0;
 
                   const showNotificationBadge =
                     item.href === "/notifications" && unreadNotifications > 0;
@@ -286,14 +295,13 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
                           </span>
                         )}
 
-                        {/* Unread Conversations Ping */}
-                        {showUnreadDot && (
+                        {/* Unread Inbox Messages Count (WhatsApp-style badge) */}
+                        {showInboxUnreadCount && (
                           <span
                             aria-label={t("unreadConversations", { count: totalUnread })}
-                            className="relative flex h-2 w-2 shrink-0"
+                            className="flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full bg-emerald-500 px-1.5 text-[10px] font-bold leading-none text-white shadow-xs"
                           >
-                            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-75" />
-                            <span className="relative inline-flex h-2 w-2 rounded-full bg-primary" />
+                            {totalUnread > 99 ? "99+" : totalUnread}
                           </span>
                         )}
 
@@ -413,7 +421,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
               <DropdownMenuItem
                 render={
                   <a
-                    href="/downloads/ai-botflow-crm.apk?v=6"
+                    href="/downloads/ai-botflow-crm.apk?v=7"
                     download="ai-botflow-crm.apk"
                     onClick={onClose}
                     className="flex items-center justify-between gap-2.5 rounded-lg px-2.5 py-2 text-popover-foreground focus:bg-accent focus:text-accent-foreground cursor-pointer"
@@ -553,7 +561,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
               <DropdownMenuItem
                 render={
                   <a
-                    href="/downloads/ai-botflow-crm.apk?v=4"
+                    href="/downloads/ai-botflow-crm.apk?v=7"
                     download="ai-botflow-crm.apk"
                     onClick={onClose}
                     className="text-popover-foreground focus:bg-accent focus:text-accent-foreground cursor-pointer"

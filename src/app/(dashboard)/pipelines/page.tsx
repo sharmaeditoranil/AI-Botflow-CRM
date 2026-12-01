@@ -274,8 +274,9 @@ export default function PipelinesPage() {
           .from("deals")
           .select("*, contact:contacts(*, contact_tags(tags(*))), assignee:profiles!deals_assigned_to_fkey(*)")
           .eq("pipeline_id", pipelineId)
+          .order("updated_at", { ascending: false, nullsFirst: false })
           .order("created_at", { ascending: false })
-          .order("id")
+          .order("id", { ascending: false })
           .range(from, to),
       ).catch(() => [] as any[]);
       const deals = data.map((d: any) => {
@@ -396,15 +397,42 @@ export default function PipelinesPage() {
     setDeals(await loadDeals(selectedPipelineId));
   }, [loadDeals, selectedPipelineId]);
 
+  // Live Realtime sync so newly created/merged deals immediately appear at the top
+  useEffect(() => {
+    if (!selectedPipelineId) return;
+    const channel = supabase
+      .channel(`pipeline-deals-${selectedPipelineId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "deals",
+          filter: `pipeline_id=eq.${selectedPipelineId}`,
+        },
+        () => {
+          void refreshDeals();
+        },
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [supabase, selectedPipelineId, refreshDeals]);
+
   const handleDealMoved = useCallback(
     async (dealId: string, newStageId: string) => {
-      // Optimistic update — board already animated; just persist.
+      const nowIso = new Date().toISOString();
+      // Optimistic update — move to top of the target stage immediately.
       setDeals((prev) =>
-        prev.map((d) => (d.id === dealId ? { ...d, stage_id: newStageId } : d)),
+        prev.map((d) =>
+          d.id === dealId ? { ...d, stage_id: newStageId, updated_at: nowIso } : d,
+        ),
       );
       const { error } = await supabase
         .from("deals")
-        .update({ stage_id: newStageId })
+        .update({ stage_id: newStageId, updated_at: nowIso })
         .eq("id", dealId);
       if (error) {
         toast.error(t("toastFailedMoveDeal"));

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { LayoutGrid, MessageSquare, Users, Store, MoreHorizontal } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useTotalUnread } from "@/hooks/use-total-unread";
 
 interface MobileBottomNavProps {
   onOpenMenu: () => void;
@@ -12,6 +13,7 @@ interface MobileBottomNavProps {
 
 export function MobileBottomNav({ onOpenMenu, hideOnActiveChat = false }: MobileBottomNavProps) {
   const pathname = usePathname();
+  const totalUnread = useTotalUnread();
 
   if (hideOnActiveChat) {
     return null;
@@ -46,7 +48,14 @@ export function MobileBottomNav({ onOpenMenu, hideOnActiveChat = false }: Mobile
             : "text-muted-foreground hover:text-foreground"
         )}
       >
-        <MessageSquare className={cn("h-4.5 w-4.5 transition-transform", isInbox && "scale-110 stroke-[2.5]")} />
+        <span className="relative inline-flex">
+          <MessageSquare className={cn("h-4.5 w-4.5 transition-transform", isInbox && "scale-110 stroke-[2.5]")} />
+          {totalUnread > 0 && (
+            <span className="absolute -top-1.5 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-card shadow-xs">
+              {totalUnread > 99 ? "99+" : totalUnread}
+            </span>
+          )}
+        </span>
         <span className="text-[10px]">Inbox</span>
       </Link>
 

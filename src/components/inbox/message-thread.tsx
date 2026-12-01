@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { usePresence } from "@/hooks/use-presence";
+import { dispatchConversationRead } from "@/hooks/use-total-unread";
 import { useWhatsAppNumbers, numberName } from "@/hooks/use-whatsapp-numbers";
 import { PresenceDot } from "@/components/presence/presence-dot";
 import { presenceLabel } from "@/lib/presence";
@@ -467,6 +468,7 @@ export function MessageThread({
   // is 0 the condition is false, so no further UPDATE is issued.
   useEffect(() => {
     if (!conversationId || !hasUnread) return;
+    dispatchConversationRead(conversationId);
     const supabase = createClient();
     supabase
       .from("conversations")

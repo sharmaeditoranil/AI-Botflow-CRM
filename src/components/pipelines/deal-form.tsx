@@ -404,7 +404,7 @@ export function DealForm({
     if (deal) {
       const { error } = await supabase
         .from("deals")
-        .update(payload)
+        .update({ ...payload, updated_at: new Date().toISOString() })
         .eq("id", deal.id);
       if (error) {
         toast.error(error.message || t("toastFailedSave"));

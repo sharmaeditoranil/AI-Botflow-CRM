@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/hooks/use-auth";
+import { useTotalUnread } from "@/hooks/use-total-unread";
 import { LogOut, Menu, Settings as SettingsIcon, UserCircle, ChevronRight } from "lucide-react";
 import { BrandLogo } from "@/components/brand/brand-logo";
 import {
@@ -54,6 +55,7 @@ export function Header({ onOpenSidebar }: HeaderProps) {
   const t = useTranslations("Header");
   const pathname = usePathname();
   const { profile, signOut } = useAuth();
+  const totalUnread = useTotalUnread();
   const titleKey = getPageTitleKey(pathname);
 
   const initial =
@@ -81,9 +83,18 @@ export function Header({ onOpenSidebar }: HeaderProps) {
           <Menu className="h-4 w-4" />
         </button>
 
-        <div className="flex items-center gap-2 lg:hidden">
+        <Link
+          href="/inbox"
+          className="relative flex items-center gap-2 lg:hidden"
+          aria-label="Inbox"
+        >
           <BrandLogo size={24} />
-        </div>
+          {totalUnread > 0 && (
+            <span className="absolute -top-1.5 -right-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs">
+              {totalUnread > 99 ? "99+" : totalUnread}
+            </span>
+          )}
+        </Link>
 
         {/* Page Title & Breadcrumb */}
         <div className="flex items-center gap-2">

@@ -39,8 +39,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
 import `in`.aibotflow.crm.R
 import `in`.aibotflow.crm.databinding.ActivityMainBinding
+import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
 
@@ -68,6 +74,13 @@ class MainActivity : AppCompatActivity() {
         fun playNotificationSound() {
             Handler(Looper.getMainLooper()).post {
                 playMsgSound()
+            }
+        }
+
+        @JavascriptInterface
+        fun setUnreadCount(count: Int) {
+            Handler(Looper.getMainLooper()).post {
+                BadgeHelper.updateBadge(applicationContext, count)
             }
         }
 
@@ -113,6 +126,7 @@ class MainActivity : AppCompatActivity() {
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = "New message notifications from AI Botflow CRM"
+                setShowBadge(true)
                 enableLights(true)
                 enableVibration(true)
             }
@@ -191,12 +205,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // Notification permission launcher (Android 13+ required for notifications & icon badge count)
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { /* granted or denied — badge helper checks permission safely */ }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        // Create notification channel early
+        // Create notification channels early (with launcher badge enabled)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val notifManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val channel = NotificationChannel(
@@ -205,16 +224,46 @@ class MainActivity : AppCompatActivity() {
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = "New message notifications from AI Botflow CRM"
+                setShowBadge(true)
                 enableVibration(true)
             }
             notifManager.createNotificationChannel(channel)
         }
+        BadgeHelper.ensureBadgeChannel(this)
+
+        // Request POST_NOTIFICATIONS on Android 13+ so notifications & icon badges show up
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+
+        scheduleBackgroundUnreadSync()
 
         setupWebView()
         setupBackNavigation()
         setupRetryButton()
 
         loadUrl(appUrl)
+    }
+
+    private fun scheduleBackgroundUnreadSync() {
+        try {
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build()
+            val workRequest = PeriodicWorkRequestBuilder<UnreadSyncWorker>(15, TimeUnit.MINUTES)
+                .setConstraints(constraints)
+                .build()
+            WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
+                "aibotflow_unread_badge_sync",
+                ExistingPeriodicWorkPolicy.KEEP,
+                workRequest
+            )
+        } catch (_: Exception) {
+            // ignore
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
@@ -233,7 +282,7 @@ class MainActivity : AppCompatActivity() {
 
         // Append custom app identifier to User-Agent
         val defaultUserAgent = settings.userAgentString
-        settings.userAgentString = "$defaultUserAgent AIBotflowCRM/1.0.2 (Android)"
+        settings.userAgentString = "$defaultUserAgent AIBotflowCRM/1.0.3 (Android)"
 
         // Enable cookies
         val cookieManager = CookieManager.getInstance()
@@ -271,6 +320,9 @@ class MainActivity : AppCompatActivity() {
                 super.onPageFinished(view, url)
                 binding.progressBar.visibility = View.GONE
                 CookieManager.getInstance().flush()
+                if (url != null && (url.contains("/login") || url.contains("/signup"))) {
+                    BadgeHelper.updateBadge(applicationContext, 0)
+                }
             }
 
             override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {

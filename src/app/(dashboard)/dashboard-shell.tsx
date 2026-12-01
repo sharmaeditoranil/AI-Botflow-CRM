@@ -9,6 +9,7 @@ import { Header } from "@/components/layout/header";
 import { AccountAccessAlert } from "@/components/layout/account-access-alert";
 import { PresenceHeartbeat } from "@/components/presence/presence-heartbeat";
 import { BrowserNotificationsListener } from "@/components/notifications/browser-notifications-listener";
+import { UnreadBadgeSync } from "@/components/notifications/unread-badge-sync";
 import { MobileBottomNav } from "@/components/layout/mobile-bottom-nav";
 import { cn } from "@/lib/utils";
 
@@ -71,6 +72,9 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
         {/* Desktop alerts for new customer messages (opt-in via Settings →
             Your profile). Headless — renders nothing. */}
         <BrowserNotificationsListener />
+        {/* Live unread message count badge across Android app icon, Mac Dock,
+            Windows Taskbar overlay, PWA icon, browser tab title & favicon. */}
+        <UnreadBadgeSync />
         <Sidebar open={sidebarOpen} onClose={closeSidebar} />
         <div className="flex flex-1 flex-col overflow-hidden min-w-0 max-w-full">
           <Header onOpenSidebar={openSidebar} />
