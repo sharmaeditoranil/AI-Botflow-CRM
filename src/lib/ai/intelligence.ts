@@ -25,14 +25,89 @@ export interface OptOutCheckResult {
   reason?: string;
 }
 
-/** Regex patterns for detecting refusal or opt-out in Hindi & English */
+/** Regex patterns for detecting explicit opt-out / stop-messaging in Hindi, Hinglish & English */
 const DEFAULT_OPTOUT_REGEXES = [
-  /\b(nahi\s*chahiye|nahi\s*lena\s*hai|nahi\s*chahie|nhi\s*chahiye)\b/i,
-  /\b(stop|unsubscribe|cancel|optout|opt-out)\b/i,
-  /\b(mat\s*bhejo|message\s*mat\s*karo|msg\s*mat\s*karo|text\s*mat\s*karo|call\s*mat\s*karo)\b/i,
-  /\b(don'?t\s*(message|text|send|bother|call)|not\s*interested|no\s*thanks|no\s*need)\b/i,
-  /\b(number\s*(hatao|delete\s*karo|remove\s*karo))\b/i,
+  /(?:nahi|nhi|नहीं|नही)\s*(?:chahiye|chahie|lena\s*hai|चाहिए|लेना\s*है)/i,
+  /^\s*(?:stop|unsubscribe|opt[\s-]?out)\s*[.!]*$/i,
+  /\b(?:unsubscribe|opt[\s-]?out|stop\s+(?:messaging|messages|texting|sending|calling|this|all|it))\b/i,
+  /(?:mat\s*bhejo|message\s*mat\s*karo|msg\s*mat\s*karo|text\s*mat\s*karo|call\s*mat\s*karo|pareshan\s*mat\s*karo|disturb\s*mat\s*karo|मत\s*भेजो|मैसेज\s*मत\s*करो|कॉल\s*मत\s*करो|परेशान\s*मत\s*करो)/i,
+  /\b(?:don'?t|do\s*not|dont)\s*(?:message|text|send|bother|call|contact|disturb)\b/i,
+  /(?:not\s*interested|no\s*thanks?|no\s*thank\s*you|नॉट\s*इंटरेस्टेड|नो\s*थैंक्स)/i,
+  /(?:number|नंबर)\s*(?:hatao|hata\s*do|delete\s*karo|remove\s*karo|हटाओ|हटा\s*दो)|(?:remove\s*my\s*number|delete\s*my\s*number)/i,
+  /(?:(?:bar[\s-]*bar|baar[\s-]*baar|बार[\s-]*बार).*(?:bhej|msg|message|call|pareshan|kyu|kyun|भेज|मैसेज|कॉल|परेशान|क्यों)|(?:kyu|kyun|क्यों)\s*(?:bar[\s-]*bar|baar[\s-]*baar|बार[\s-]*बार)?\s*(?:msg|message|मैसेज)?\s*(?:bhej\s*rah|भेज\s*रह))/i,
 ];
+
+/**
+ * Strict patterns for genuine "Not Interested" auto-tagging.
+ * Intentionally excludes casual "no" / "nahi" / "nehi" replies, technical
+ * issues ("login nhi ho raha", "run don't"), pricing questions ("free nahi hai"),
+ * phone numbers ("my no is..."), and temporary unavailability ("aaj class nhi kar pa raha").
+ */
+const EXPLICIT_NOT_INTERESTED_PATTERNS: RegExp[] = [
+  // Direct English / Hinglish / Hindi disinterest
+  /\bnot\s*int(?:e)?rested\b/i,
+  /\bno\s*int(?:e)?rest\b/i,
+  /(?:नॉट\s*इंटरेस्टेड|इंटरेस्ट\s*नहीं|इंटरेस्टेड\s*नहीं|दिलचस्पी\s*नहीं|रुचि\s*नहीं)/i,
+  /\bno\s+thanks?\b|\bno\s+thank\s*you\b|नो\s*थैंक्स/i,
+  /\b(?:i\s*)?(?:don'?t|do\s*not|dont)\s*(?:want|need)\s*(?:this|it|to\s*join|to\s*learn|any|the\s*(?:course|class|service|plan))?/i,
+  /\b(?:not\s*required|not\s*needed|no\s*need\s*(?:right\s*now|thanks?|sir|ji|bro|for\s*this)?)\b/i,
+
+  // Explicit Hindi / Hinglish refusal to learn, buy, join, or take the offer
+  /(?:nahi|nhi|nai|na|नहीं|नही)\s*(?:sikhna|seekhna|chahiye|chahie|lena|kharidna|khareedna|सीखना|चाहिए|लेना|खरीदना)/i,
+  /(?:sikhna|seekhna|chahiye|lena|सीखना|चाहिए|लेना)\s*(?:nahi|nhi|नहीं|नही)\s*(?:hai|h|है)?/i,
+  /(?:course|class|workshop|webinar|training|batch|कोर्स|क्लास|बैच)\s*(?:nahi|nhi|नहीं|नही)\s*(?:karna|karni|krna|krni|join\s*karna|lena|करना|करनी|लेना)(?!\s*(?:pa|paa|पा))/i,
+  /(?:join|enroll|admission|जॉइन|एडमिशन)\s*(?:nahi|nhi|नहीं|नही)\s*(?:karna|krna|lena|करना|लेना)(?!\s*(?:pa|paa|पा))/i,
+  /(?:mujhe|mjhe|hume|hame|मुझे|हमें)\s*(?:nahi|nhi|नहीं|नही)\s*(?:chahiye|lena|sikhna|seekhna|karna|चाहिए|लेना|सीखना|करना)/i,
+
+  // Annoyance at repeated messages / opt-out / stop messaging
+  /(?:bar[\s-]*bar|baar[\s-]*baar|बार[\s-]*बार)\s*(?:kyu|kyun|क्यों)?\s*(?:msg|message|whatsapp|call|मैसेज|कॉल)?\s*(?:mat\s*bhejo|mat\s*karo|bhej\s*rah|kar\s*rah|भेज\s*रह|मत\s*भेजो|मत\s*करो)/i,
+  /(?:kyu|kyun|क्यों)\s*(?:bar[\s-]*bar|baar[\s-]*baar|बार[\s-]*बार)?\s*(?:itne|itna|faltu|फालतू)?\s*(?:msg|message|मैसेज)?\s*(?:bhej\s*rah|भेज\s*रह|कर\s*रह)/i,
+  /(?:faltu|फालतू|bekar|बेकार)\s*(?:msg|message|मैसेज)/i,
+  /(?:mat\s*bhejo|मत\s*भेजो|message\s*mat\s*karo|msg\s*mat\s*karo|text\s*mat\s*karo|call\s*mat\s*karo|pareshan\s*mat\s*karo|disturb\s*mat\s*karo|मैसेज\s*मत\s*करो|कॉल\s*मत\s*करो|परेशान\s*मत\s*करो)/i,
+  /(?:don'?t|do\s*not|dont)\s*(?:message|msg|text|send|bother|call|contact|disturb)\b/i,
+  /\b(?:stop\s+(?:messaging|messages|sending|texting|calling|bothering|this|all)|unsubscribe|opt[\s-]?out|leave\s*me\s*alone)\b/i,
+  /^\s*(?:stop|unsubscribe|opt[\s-]?out)\s*[.!]*$/i,
+  /(?:ai|bot|msg|message|मैसेज)\s*(?:band|bnd|बंद)\s*(?:karo|kr\s*do|kar\s*do|करो|कर\s*दो)/i,
+  /(?:number|नंबर)\s*(?:hatao|hata\s*do|delete|remove|हटाओ|हटा\s*दो)|(?:remove|delete)\s*(?:my|this)?\s*(?:number|me)\b/i,
+  /(?:wrong\s*number|galat\s*number|गलत\s*नंबर|block\s*(?:kar|kr)|ब्लॉक\s*कर|\bspam\b)/i,
+];
+
+/**
+ * Phrases that look negative superficially but are NOT "Not Interested"
+ * (technical issues, inability to attend right now, pricing queries, casual polite phrases).
+ */
+const FALSE_POSITIVE_NEGATIVE_GUARD =
+  /(?:login|log\s*in|link|open|khul|chal|play|download|connect|server|network|video|audio|recording|payment|pay|otp|code|password|app|portal)\s*(?:nahi|nhi|nai|not|नहीं|नही)|(?:join\s*(?:nahi|nhi|nai|not|नहीं|नही)\s*(?:ho|kr\s*pa|kar\s*pa|हो|कर\s*पा))|(?:nahi|nhi|नहीं|नही)\s*(?:ho\s*raha|ho\s*rha|ho\s*paya|khul|chal|aa\s*raha|mila|mil\s*raha|kar\s*pa\s*r|kr\s*pa\s*r|हो\s*रहा|खुल|चल|मिल|कर\s*पा)|(?:no\s*(?:problem|issue|issues|worries|doubt|probs?)\b)|(?:free\s*(?:nahi|nhi|nahu|nai|नहीं))/i;
+
+/**
+ * Returns true ONLY when the customer's message contains an explicit refusal,
+ * disinterest ("nahi sikhna hai", "not interested", "no thanks"), or
+ * opt-out / stop-messaging request ("kyun bar bar bhej rahe ho", "mat bhejo").
+ */
+export function isExplicitNotInterestedMessage(rawText: string): boolean {
+  const text = (rawText || '').trim();
+  if (!text) return false;
+
+  // Reject bare/casual "no", "nahi", "nehi", "nope", "no sir" without refusal context
+  if (/^(?:no+|nahi+|nhi+|nehi+|nope|na+|no\s*(?:sir|ji|bro|bhai|madam|ma'?am)?|nahi\s*(?:sir|ji|bro|bhai)?|nothing|kuch\s*nahi)\s*[.!?🙏]*$/i.test(text)) {
+    return false;
+  }
+
+  // Must match at least one explicit disinterest / opt-out pattern
+  const matchedExplicit = EXPLICIT_NOT_INTERESTED_PATTERNS.some((rx) => rx.test(text));
+  if (!matchedExplicit) return false;
+
+  // Double-check against technical/temporary false positives unless an explicit opt-out/disinterest phrase is present
+  if (FALSE_POSITIVE_NEGATIVE_GUARD.test(text)) {
+    const hasHardOptOut =
+      /\b(?:not\s*int(?:e)?rested|no\s+thanks?|unsubscribe|opt[\s-]?out|wrong\s*number|galat\s*number)\b|(?:mat\s*bhejo|message\s*mat\s*karo|nahi\s*sikhna|नहीं\s*सीखना|नॉट\s*इंटरेस्टेड|नो\s*थैंक्स|बार[\s-]*बार.*भेज)/i.test(
+        text
+      );
+    if (!hasHardOptOut) return false;
+  }
+
+  return true;
+}
 
 /**
  * Check if a customer's message indicates they want to unsubscribe / opt-out,
@@ -231,9 +306,6 @@ const QUALIFIED_REGEX =
 
 const GENERAL_INTEREST_REGEX =
   /\b(syllabus|details|timing|batch|duration|address|location|certificate|course|demo|information|bhejo|bhejiye|brochure|catalogue|catalog|features)\b/i;
-
-const NEGATIVE_INTENT_REGEX =
-  /\b(nahi\s*chahiye|nahi\s*lena|nhi\s*chahiye|mat\s*bhejo|stop|cancel|unsubscribe|not\s*interested|no\s*thanks|no\s*need|galat\s*number|wrong\s*number|spam|band\s*karo|kisi\s*aur)\b/i;
 
 /** Helper to assign a tag to a contact and dispatch tag_added triggers to Automations */
 async function ensureTagAssigned(
@@ -481,12 +553,20 @@ ANALYSIS RULES:
    - Wanting to buy, enroll, join, or register (e.g. "lena hai", "buy karna hai", "join karna hai", "admission lena hai", "interested").
    -> Set: is_interested = true, sentiment = "interested", tag_to_apply = "Interested", tag_to_remove = "Not Interested".
 
-2. "Not Interested":
-   - Saying no, refusal, stop, cancel, don't message, wrong number, not interested (e.g. "nahi chahiye", "nahi lena", "not interested", "stop", "cancel", "mat bhejo", "galat number", "don't message", "no thanks").
-   -> Set: is_interested = false, sentiment = "not_interested", tag_to_apply = "Not Interested", tag_to_remove = "Interested".
+2. "Not Interested" (BE VERY STRICT — avoid false positives!):
+   - ONLY apply "Not Interested" when the customer EXPLICITLY and UNAMBIGUOUSLY rejects the course/product/offer or asks to stop receiving messages:
+     * Explicit disinterest/refusal: "not interested", "no thanks", "nahi sikhna hai", "नहीं सीखना है", "nahi chahiye", "nahi lena hai", "course nahi karna", "join nahi karna", "mujhe nahi chahiye".
+     * Explicit annoyance / opt-out: "kyun bar bar message bhej rahe ho", "क्यों बार-बार भेज रहा है", "mat bhejo", "message mat karo", "stop messaging", "don't message me", "unsubscribe", "number hatao", "wrong number", "galat number", "ai band karo".
+   - DO NOT mark as "Not Interested" (use "neutral" with tag_to_apply = null instead!) when:
+     * Customer just writes a short/casual "no", "nahi", "nehi", "no sir", "no problem", "no issue", "nothing" in the middle of a normal conversation.
+     * Customer reports a technical, login, link, portal, video, or payment issue (e.g. "login nhi ho raha", "run don't", "join nahi ho raha", "server sahi nhi hai").
+     * Customer asks a pricing/free/discount question containing negation (e.g. "free nahi hai?", "akdam free nahu hai").
+     * Customer is temporarily busy or unable to attend today (e.g. "aaj class nhi kar pa raha", "abhi busy hoon", "thoda disturb hoon", "baad me karunga").
+     * Customer shares a phone number ("my no is...").
+   -> Only when genuinely and explicitly uninterested/refusing: Set is_interested = false, sentiment = "not_interested", tag_to_apply = "Not Interested", tag_to_remove = "Interested".
 
 3. "Neutral":
-   - Casual greeting without buying intent (e.g. "hi", "hello", "good morning") or random irrelevant questions.
+   - Casual greeting ("hi", "hello", "good morning"), short "no"/"nahi"/"ok"/"hmm" in normal chat, support/login/technical issues, temporary unavailability, or unclear messages.
    -> Set: is_interested = false, sentiment = "neutral", tag_to_apply = null, tag_to_remove = null.
 
 4. "Follow-up time":
@@ -546,16 +626,28 @@ Return ONLY raw valid JSON:
       tagToApply = 'Interested';
       tagToRemove = 'Not Interested';
       summary = `Customer interested: "${text.slice(0, 80)}"`;
-    } else if (
-      NEGATIVE_INTENT_REGEX.test(text) ||
-      DEFAULT_OPTOUT_REGEXES.some((rx) => rx.test(text))
-    ) {
+    } else if (isExplicitNotInterestedMessage(text)) {
       isInterested = false;
       sentiment = 'not_interested';
       tagToApply = 'Not Interested';
       tagToRemove = 'Interested';
       summary = `Customer indicated not interested: "${text.slice(0, 80)}"`;
     }
+  }
+
+  // Strict guardrail against false-positive "Not Interested" auto-tagging
+  // (e.g., casual "no" / "nahi" mid-chat, login/portal errors, pricing questions, temporary unavailability).
+  const aiProposedNotInterested =
+    sentiment === 'not_interested' ||
+    (tagToApply !== null && tagToApply.toLowerCase().includes('not interested'));
+
+  if (aiProposedNotInterested && !isExplicitNotInterestedMessage(text)) {
+    console.log(
+      `[ai-intelligence] Suppressed ambiguous "Not Interested" tag for contact ${contactId}: "${text.slice(0, 100)}"`
+    );
+    sentiment = 'neutral';
+    tagToApply = null;
+    tagToRemove = null;
   }
 
   // Enforce strict mutual exclusivity between "Interested" and "Not Interested"
