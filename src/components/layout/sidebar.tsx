@@ -421,8 +421,8 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
               <DropdownMenuItem
                 render={
                   <a
-                    href="/downloads/ai-botflow-crm.apk?v=7"
-                    download="ai-botflow-crm.apk"
+                    href="/downloads/ai-botflow-crm.apk?v=1.1"
+                    download="AI-Botflow-CRM-v1.1.apk"
                     onClick={onClose}
                     className="flex items-center justify-between gap-2.5 rounded-lg px-2.5 py-2 text-popover-foreground focus:bg-accent focus:text-accent-foreground cursor-pointer"
                   />
@@ -437,7 +437,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
                       Mobile App (Android)
                     </p>
                     <p className="text-[10px] text-muted-foreground">
-                      Direct APK installer
+                      v1.1 • Direct APK installer
                     </p>
                   </div>
                 </div>
@@ -448,8 +448,8 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
               <DropdownMenuItem
                 render={
                   <a
-                    href="/downloads/desktop/AI-Botflow-CRM-Setup.exe"
-                    download
+                    href="/downloads/desktop/AI-Botflow-CRM-Setup.exe?v=1.1"
+                    download="AI-Botflow-CRM-Setup-v1.1.exe"
                     onClick={onClose}
                     className="flex items-center justify-between gap-2.5 rounded-lg px-2.5 py-2 text-popover-foreground focus:bg-accent focus:text-accent-foreground cursor-pointer"
                   />
@@ -464,7 +464,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
                       Windows App
                     </p>
                     <p className="text-[10px] text-muted-foreground">
-                      Windows 10 / 11 (.exe)
+                      v1.1 • Windows 10 / 11 (.exe)
                     </p>
                   </div>
                 </div>
@@ -475,8 +475,8 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
               <DropdownMenuItem
                 render={
                   <a
-                    href="/downloads/desktop/AI-Botflow-CRM-Mac.dmg"
-                    download
+                    href="/downloads/desktop/AI-Botflow-CRM-Mac.dmg?v=1.1"
+                    download="AI-Botflow-CRM-Mac-v1.1.dmg"
                     onClick={onClose}
                     className="flex items-center justify-between gap-2.5 rounded-lg px-2.5 py-2 text-popover-foreground focus:bg-accent focus:text-accent-foreground cursor-pointer"
                   />
@@ -491,7 +491,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
                       Mac App
                     </p>
                     <p className="text-[10px] text-muted-foreground">
-                      macOS Apple Silicon / Intel (.dmg)
+                      v1.1 • Apple Silicon / Intel (.dmg)
                     </p>
                   </div>
                 </div>
@@ -561,8 +561,8 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
               <DropdownMenuItem
                 render={
                   <a
-                    href="/downloads/ai-botflow-crm.apk?v=7"
-                    download="ai-botflow-crm.apk"
+                    href="/downloads/ai-botflow-crm.apk?v=1.1"
+                    download="AI-Botflow-CRM-v1.1.apk"
                     onClick={onClose}
                     className="text-popover-foreground focus:bg-accent focus:text-accent-foreground cursor-pointer"
                   />
