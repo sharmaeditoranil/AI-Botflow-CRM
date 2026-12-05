@@ -1,4 +1,4 @@
-import { createClient as createAdminClient } from '@supabase/supabase-js';
+import { createClient as createAdminClient, type SupabaseClient } from '@supabase/supabase-js';
 
 export interface WalletRates {
   marketing: number;
@@ -16,17 +16,30 @@ export const DEFAULT_WALLET_RATES: WalletRates = {
   enabled: true,
 };
 
-function getAdminSupabase() {
+let cachedAdminClient: SupabaseClient | null = null;
+
+function getAdminSupabase(): SupabaseClient | null {
+  if (cachedAdminClient) return cachedAdminClient;
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return null;
-  return createAdminClient(url, key);
+  cachedAdminClient = createAdminClient(url, key);
+  return cachedAdminClient;
 }
+
+const WALLET_RATES_TTL_MS = 60_000;
+let walletRatesCache: { rates: WalletRates; expiresAt: number } | null = null;
 
 /**
  * Fetch platform-wide wallet settings and per-message pricing rates.
+ * Cached in-memory for 60s so high-frequency sends (OTPs, Inbox replies)
+ * don't pay a redundant DB round-trip on every message.
  */
 export async function getWalletRates(): Promise<WalletRates> {
+  if (walletRatesCache && Date.now() < walletRatesCache.expiresAt) {
+    return walletRatesCache.rates;
+  }
+
   const supabase = getAdminSupabase();
   if (!supabase) return DEFAULT_WALLET_RATES;
 
@@ -37,15 +50,21 @@ export async function getWalletRates(): Promise<WalletRates> {
       .eq('id', 'default')
       .maybeSingle();
 
-    if (!data) return DEFAULT_WALLET_RATES;
+    const rates: WalletRates = !data
+      ? DEFAULT_WALLET_RATES
+      : {
+          enabled: data.wallet_system_enabled !== false,
+          marketing: Number(data.wallet_rate_marketing ?? DEFAULT_WALLET_RATES.marketing),
+          utility: Number(data.wallet_rate_utility ?? DEFAULT_WALLET_RATES.utility),
+          service: Number(data.wallet_rate_service ?? DEFAULT_WALLET_RATES.service),
+          auth: Number(data.wallet_rate_auth ?? DEFAULT_WALLET_RATES.auth),
+        };
 
-    return {
-      enabled: data.wallet_system_enabled !== false,
-      marketing: Number(data.wallet_rate_marketing ?? DEFAULT_WALLET_RATES.marketing),
-      utility: Number(data.wallet_rate_utility ?? DEFAULT_WALLET_RATES.utility),
-      service: Number(data.wallet_rate_service ?? DEFAULT_WALLET_RATES.service),
-      auth: Number(data.wallet_rate_auth ?? DEFAULT_WALLET_RATES.auth),
+    walletRatesCache = {
+      rates,
+      expiresAt: Date.now() + WALLET_RATES_TTL_MS,
     };
+    return rates;
   } catch {
     return DEFAULT_WALLET_RATES;
   }

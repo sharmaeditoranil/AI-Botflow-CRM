@@ -58,6 +58,8 @@ import {
   calculateMessageCost,
   getWalletRates,
 } from '@/lib/billing/wallet';
+import { broadcastInboxWriteQueue } from '@/lib/webhooks/status-queue';
+import { yieldForPrioritySends } from '@/lib/whatsapp/priority-lane';
 
 /** Thrown by createBroadcast on a caller-visible failure; route maps it. */
 export class BroadcastError extends Error {
@@ -110,7 +112,7 @@ export interface BroadcastPlan {
 }
 
 const MAX_RECIPIENTS = 1000;
-const DELIVER_CONCURRENCY = 10;
+const DELIVER_CONCURRENCY = 5;
 
 /**
  * Validate + persist a broadcast, resolving each recipient to a
@@ -581,6 +583,8 @@ export async function deliverBroadcast(
       if (isWaha && wahaAttempts++ > 0) {
         await new Promise((r) => setTimeout(r, wahaSendGapMs()));
       }
+      // Step aside immediately if an OTP or live Inbox reply is in-flight.
+      await yieldForPrioritySends();
       const variants =
         plan.wabaId === 'waha'
           ? [recipient.phone]
@@ -626,17 +630,20 @@ export async function deliverBroadcast(
           .eq('id', recipient.recipientRowId);
 
         if (plan.accountId) {
-          await recordBroadcastMessageInInbox(db, {
-            accountId: plan.accountId,
-            recipientRowId: recipient.recipientRowId,
-            phone: recipient.phone,
-            templateName: plan.templateName,
-            templateRow: plan.templateRow,
-            params: recipient.params,
-            messageParams: plan.messageParams,
-            whatsappMessageId: sentMessageId,
-            sentAt,
-          }).catch(() => {});
+          const accountIdForInbox = plan.accountId;
+          broadcastInboxWriteQueue.push(async () => {
+            await recordBroadcastMessageInInbox(db, {
+              accountId: accountIdForInbox,
+              recipientRowId: recipient.recipientRowId,
+              phone: recipient.phone,
+              templateName: plan.templateName,
+              templateRow: plan.templateRow,
+              params: recipient.params,
+              messageParams: plan.messageParams,
+              whatsappMessageId: sentMessageId,
+              sentAt,
+            }).catch(() => {});
+          });
         }
       } else if (isWaha && isWahaSessionLostError(lastError)) {
         sessionLost = true;

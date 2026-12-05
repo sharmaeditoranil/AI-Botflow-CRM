@@ -30,6 +30,7 @@ import {
   isRecipientNotAllowedError,
 } from '@/lib/whatsapp/phone-utils'
 import { broadcastInboxWriteQueue } from '@/lib/webhooks/status-queue'
+import { yieldForPrioritySends } from '@/lib/whatsapp/priority-lane'
 import {
   checkRateLimit,
   rateLimitResponse,
@@ -394,6 +395,8 @@ export async function POST(request: Request) {
         if (isWaha && wahaSent > 0) {
           await new Promise((r) => setTimeout(r, wahaSendGapMs()))
         }
+        // Step aside immediately if an OTP or live Inbox reply is in-flight.
+        await yieldForPrioritySends()
         for (const variant of variants) {
           try {
             const result = await sendBroadcastMessageToRecipient({

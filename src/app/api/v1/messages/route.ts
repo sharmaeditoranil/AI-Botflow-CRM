@@ -39,9 +39,11 @@ import {
   validateSendMessageParams,
   SendMessageError,
 } from '@/lib/whatsapp/send-message';
+import { withPrioritySend } from '@/lib/whatsapp/priority-lane';
 import type { InteractiveMessagePayload } from '@/lib/whatsapp/interactive';
 
 export async function POST(request: Request) {
+  return withPrioritySend(async () => {
   try {
     const ctx = await requireApiKey(request, 'messages:send');
 
@@ -143,4 +145,5 @@ export async function POST(request: Request) {
     }
     return toApiErrorResponse(err);
   }
+  });
 }

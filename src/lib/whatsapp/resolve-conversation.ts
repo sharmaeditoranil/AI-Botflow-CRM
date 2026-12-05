@@ -58,9 +58,19 @@ export async function resolveConversationByPhone(
     );
   }
 
+  // Run the three independent read lookups in parallel to cut OTP / API
+  // latency from 3 sequential DB round-trips down to 1.
+  const [config, auditOwnerResult, existing] = await Promise.all([
+    resolveWhatsAppNumber(db, accountId, numberId, 'id'),
+    resolveAuditUserId(db, accountId).then(
+      (userId) => ({ ok: true as const, userId }),
+      (err: unknown) => ({ ok: false as const, err })
+    ),
+    findExistingContact(db, accountId, sanitized),
+  ]);
+
   // Fail fast (and create nothing) when the account has no WhatsApp
   // connected — the same error the send would raise anyway.
-  const config = await resolveWhatsAppNumber(db, accountId, numberId, 'id');
   if (!config) {
     throw new SendMessageError(
       'whatsapp_not_configured',
@@ -75,21 +85,22 @@ export async function resolveConversationByPhone(
   // POST /api/v1/contacts. resolveAuditUserId throws ContactError only
   // if the owner can't be resolved — remap it to the send error family
   // the callers already handle.
-  let ownerUserId: string;
-  try {
-    ownerUserId = await resolveAuditUserId(db, accountId);
-  } catch (err) {
-    if (err instanceof ContactError) {
-      throw new SendMessageError('db_error', err.message, err.status);
+  if (!auditOwnerResult.ok) {
+    if (auditOwnerResult.err instanceof ContactError) {
+      throw new SendMessageError(
+        'db_error',
+        auditOwnerResult.err.message,
+        auditOwnerResult.err.status
+      );
     }
-    throw err;
+    throw auditOwnerResult.err;
   }
+  const ownerUserId = auditOwnerResult.userId;
 
   // ---- contact -------------------------------------------------
   let contactId: string;
   let contactCreated = false;
 
-  const existing = await findExistingContact(db, accountId, sanitized);
   if (existing) {
     contactId = existing.id;
     if (name && name !== existing.name) {
