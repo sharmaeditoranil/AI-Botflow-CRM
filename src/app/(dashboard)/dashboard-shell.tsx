@@ -17,12 +17,20 @@ interface DashboardShellContextValue {
   openSidebar: () => void;
   closeSidebar: () => void;
   sidebarOpen: boolean;
+  sidebarCollapsed: boolean;
+  toggleSidebarCollapsed: () => void;
+  setSidebarCollapsed: (collapsed: boolean) => void;
 }
+
+const SIDEBAR_COLLAPSED_STORAGE_KEY = "aibotflow.sidebar.collapsed";
 
 const DashboardShellContext = createContext<DashboardShellContextValue>({
   openSidebar: () => {},
   closeSidebar: () => {},
   sidebarOpen: false,
+  sidebarCollapsed: true,
+  toggleSidebarCollapsed: () => {},
+  setSidebarCollapsed: () => {},
 });
 
 export const useDashboardShell = () => useContext(DashboardShellContext);
@@ -38,11 +46,76 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
   const isInbox = pathname?.startsWith("/inbox");
   const t = useTranslations("DashboardShell");
 
-  // Sidebar drawer state — only used on mobile. On lg+ the sidebar is
+  // Sidebar drawer state — only used on mobile (< lg). On lg+ the sidebar is
   // always visible and this stays at `false` (ignored by the component).
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const closeSidebar = useCallback(() => setSidebarOpen(false), []);
   const openSidebar = useCallback(() => setSidebarOpen(true), []);
+
+  // Slim icon-only sidebar state (default true = slim rail showing icons/logo).
+  // Works on both desktop/web and mobile drawer, persisted in localStorage.
+  const [sidebarCollapsed, setSidebarCollapsedState] = useState<boolean>(true);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY);
+      if (saved === "false") {
+        setSidebarCollapsedState(false);
+      } else if (saved === "true") {
+        setSidebarCollapsedState(true);
+      }
+    } catch {
+      // Ignore storage access errors in restricted webviews.
+    }
+  }, []);
+
+  const setSidebarCollapsed = useCallback((collapsed: boolean) => {
+    setSidebarCollapsedState(collapsed);
+    try {
+      window.localStorage.setItem(
+        SIDEBAR_COLLAPSED_STORAGE_KEY,
+        collapsed ? "true" : "false"
+      );
+    } catch {
+      // Ignore storage errors.
+    }
+  }, []);
+
+  const toggleSidebarCollapsed = useCallback(() => {
+    setSidebarCollapsedState((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(
+          SIDEBAR_COLLAPSED_STORAGE_KEY,
+          next ? "true" : "false"
+        );
+      } catch {
+        // Ignore storage errors.
+      }
+      return next;
+    });
+  }, []);
+
+  // Keyboard shortcut: Cmd/Ctrl + B toggles slim/expanded sidebar
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
+        const target = e.target as HTMLElement | null;
+        if (
+          target &&
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.isContentEditable)
+        ) {
+          return;
+        }
+        e.preventDefault();
+        toggleSidebarCollapsed();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [toggleSidebarCollapsed]);
 
   useEffect(() => {
     if (!loading && !user) {
@@ -64,7 +137,16 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
   if (!user) return null;
 
   return (
-    <DashboardShellContext.Provider value={{ openSidebar, closeSidebar, sidebarOpen }}>
+    <DashboardShellContext.Provider
+      value={{
+        openSidebar,
+        closeSidebar,
+        sidebarOpen,
+        sidebarCollapsed,
+        toggleSidebarCollapsed,
+        setSidebarCollapsed,
+      }}
+    >
       <div className="flex h-screen overflow-hidden bg-background">
         {/* Reports this tab's online/away presence once we know a user is
             signed in. Headless — renders nothing. */}
@@ -75,9 +157,18 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
         {/* Live unread message count badge across Android app icon, Mac Dock,
             Windows Taskbar overlay, PWA icon, browser tab title & favicon. */}
         <UnreadBadgeSync />
-        <Sidebar open={sidebarOpen} onClose={closeSidebar} />
+        <Sidebar
+          open={sidebarOpen}
+          onClose={closeSidebar}
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={toggleSidebarCollapsed}
+        />
         <div className="flex flex-1 flex-col overflow-hidden min-w-0 max-w-full">
-          <Header onOpenSidebar={openSidebar} />
+          <Header
+            onOpenSidebar={openSidebar}
+            sidebarCollapsed={sidebarCollapsed}
+            onToggleSidebarCollapsed={toggleSidebarCollapsed}
+          />
           {/* Inbox manages its own split-pane layouts; standard pages get padding & vertical scroll. */}
           <main
             className={cn(

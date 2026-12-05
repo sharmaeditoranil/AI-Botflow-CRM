@@ -1,10 +1,21 @@
 "use client";
 
+import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/hooks/use-auth";
 import { useTotalUnread } from "@/hooks/use-total-unread";
-import { LogOut, Menu, Settings as SettingsIcon, UserCircle, ChevronRight } from "lucide-react";
+import {
+  LogOut,
+  Menu,
+  Settings as SettingsIcon,
+  UserCircle,
+  ChevronRight,
+  PanelLeftOpen,
+  PanelLeftClose,
+  Maximize2,
+  Minimize2,
+} from "lucide-react";
 import { BrandLogo } from "@/components/brand/brand-logo";
 import {
   Avatar,
@@ -49,14 +60,71 @@ function getPageTitleKey(pathname: string): string {
 
 interface HeaderProps {
   onOpenSidebar?: () => void;
+  sidebarCollapsed?: boolean;
+  onToggleSidebarCollapsed?: () => void;
 }
 
-export function Header({ onOpenSidebar }: HeaderProps) {
+export function Header({
+  onOpenSidebar,
+  sidebarCollapsed = true,
+  onToggleSidebarCollapsed,
+}: HeaderProps) {
   const t = useTranslations("Header");
   const pathname = usePathname();
   const { profile, signOut } = useAuth();
   const totalUnread = useTotalUnread();
   const titleKey = getPageTitleKey(pathname);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [canFullscreen, setCanFullscreen] = useState(false);
+
+  useEffect(() => {
+    const doc = document as Document & {
+      webkitFullscreenEnabled?: boolean;
+      webkitFullscreenElement?: Element | null;
+    };
+    const supported = Boolean(
+      doc.fullscreenEnabled ||
+        doc.webkitFullscreenEnabled ||
+        document.documentElement.requestFullscreen
+    );
+    setCanFullscreen(supported);
+
+    const onChange = () => {
+      setIsFullscreen(Boolean(doc.fullscreenElement || doc.webkitFullscreenElement));
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    document.addEventListener("webkitfullscreenchange", onChange);
+    onChange();
+    return () => {
+      document.removeEventListener("fullscreenchange", onChange);
+      document.removeEventListener("webkitfullscreenchange", onChange);
+    };
+  }, []);
+
+  const toggleFullscreen = useCallback(async () => {
+    try {
+      const doc = document as Document & {
+        webkitFullscreenElement?: Element | null;
+        webkitExitFullscreen?: () => Promise<void> | void;
+      };
+      const el = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+      };
+      if (doc.fullscreenElement || doc.webkitFullscreenElement) {
+        if (doc.exitFullscreen) {
+          await doc.exitFullscreen();
+        } else if (doc.webkitExitFullscreen) {
+          await doc.webkitExitFullscreen();
+        }
+      } else if (el.requestFullscreen) {
+        await el.requestFullscreen();
+      } else if (el.webkitRequestFullscreen) {
+        await el.webkitRequestFullscreen();
+      }
+    } catch {
+      // Ignore user-gesture or webview fullscreen restrictions.
+    }
+  }, []);
 
   const initial =
     profile?.full_name?.charAt(0)?.toUpperCase() ??
@@ -82,6 +150,23 @@ export function Header({ onOpenSidebar }: HeaderProps) {
         >
           <Menu className="h-4 w-4" />
         </button>
+
+        {/* Desktop Sidebar Slim / Expand Toggle */}
+        {onToggleSidebarCollapsed && (
+          <button
+            type="button"
+            onClick={onToggleSidebarCollapsed}
+            aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={sidebarCollapsed ? "Expand sidebar (⌘B)" : "Slim icon sidebar (⌘B)"}
+            className="hidden lg:flex h-8 w-8 items-center justify-center rounded-xl border border-border/50 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            {sidebarCollapsed ? (
+              <PanelLeftOpen className="h-4 w-4" />
+            ) : (
+              <PanelLeftClose className="h-4 w-4" />
+            )}
+          </button>
+        )}
 
         <Link
           href="/inbox"
@@ -117,6 +202,23 @@ export function Header({ onOpenSidebar }: HeaderProps) {
       <div className="flex items-center gap-2 sm:gap-3">
         {/* Prepaid Wallet Credits Widget */}
         <WalletPill />
+
+        {/* Fullscreen View Toggle */}
+        {canFullscreen && (
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+            title={isFullscreen ? "Exit full screen" : "Full screen view"}
+            className="flex h-8 w-8 items-center justify-center rounded-xl border border-border/50 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            {isFullscreen ? (
+              <Minimize2 className="h-3.5 w-3.5" />
+            ) : (
+              <Maximize2 className="h-3.5 w-3.5" />
+            )}
+          </button>
+        )}
 
         {/* Theme mode toggle */}
         <ModeToggle />
