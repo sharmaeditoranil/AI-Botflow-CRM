@@ -40,6 +40,7 @@ import {
   Search,
   Plus,
   Upload,
+  Download,
   MoreHorizontal,
   Pencil,
   Trash2,
@@ -103,6 +104,7 @@ export default function ContactsPage() {
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Contact | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   // Bulk selection (page-scoped — only the loaded rows are selectable)
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -368,6 +370,56 @@ export default function ContactsPage() {
     setPage(0);
   }
 
+  const hasActiveFilter = selectedTagIds.length > 0 || search.trim().length > 0;
+
+  async function handleExportCsv() {
+    if (exporting) return;
+    try {
+      setExporting(true);
+      const params = new URLSearchParams();
+      if (selectedTagIds.length > 0) {
+        params.set('tagIds', selectedTagIds.join(','));
+      }
+      if (search.trim()) {
+        params.set('search', search.trim());
+      }
+      const queryStr = params.toString();
+      const url = `/api/contacts/export${queryStr ? `?${queryStr}` : ''}`;
+
+      const res = await fetch(url);
+      if (!res.ok) {
+        const errData = await res.json().catch(() => null);
+        throw new Error(errData?.error || 'Failed to export contacts');
+      }
+
+      const blob = await res.blob();
+      const disposition = res.headers.get('Content-Disposition') || '';
+      const fileMatch = disposition.match(/filename="([^"]+)"/i);
+      const filename =
+        fileMatch?.[1] || `contacts-${new Date().toISOString().slice(0, 10)}.csv`;
+      const exportedCount = res.headers.get('X-Export-Count');
+
+      const blobUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(blobUrl);
+
+      toast.success(
+        exportedCount
+          ? `Downloaded ${Number(exportedCount).toLocaleString('en-IN')} contacts (${filename})`
+          : `Contacts exported (${filename})`
+      );
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to download CSV');
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -378,7 +430,7 @@ export default function ContactsPage() {
             {totalCount > 0 ? t('subtitle', { count: totalCount }) : t('subtitleZero')}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {canEditSettings && (
             <Button
               variant="outline"
@@ -389,6 +441,23 @@ export default function ContactsPage() {
               {t('customFieldsBtn')}
             </Button>
           )}
+          <Button
+            variant="outline"
+            disabled={exporting || totalCount === 0}
+            onClick={handleExportCsv}
+            className="border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 font-medium shadow-sm transition-all"
+          >
+            {exporting ? (
+              <Loader2 className="size-4 mr-1 animate-spin" />
+            ) : (
+              <Download className="size-4 mr-1" />
+            )}
+            {exporting
+              ? 'Exporting...'
+              : hasActiveFilter
+                ? `Download Filtered CSV (${totalCount.toLocaleString('en-IN')})`
+                : `Download CSV (${totalCount.toLocaleString('en-IN')})`}
+          </Button>
           <GatedButton
             variant="outline"
             canAct={canEdit}
@@ -648,6 +717,22 @@ export default function ContactsPage() {
               )}
             </PopoverContent>
           </Popover>
+
+          {hasActiveFilter && totalCount > 0 && (
+            <Button
+              variant="outline"
+              disabled={exporting}
+              onClick={handleExportCsv}
+              className="border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 shrink-0 font-medium"
+            >
+              {exporting ? (
+                <Loader2 className="size-4 mr-1 animate-spin" />
+              ) : (
+                <Download className="size-4 mr-1" />
+              )}
+              Export {totalCount.toLocaleString('en-IN')} Filtered CSV
+            </Button>
+          )}
         </div>
 
         {/* Active tag-filter chips */}
