@@ -5,6 +5,7 @@ import { GbpConnect } from "@/components/gmb/gbp-connect";
 import { GmbReviews } from "@/components/gmb/gmb-reviews";
 import { GmbMagicQr } from "@/components/gmb/gmb-magic-qr";
 import { GmbPostsScheduler } from "@/components/gmb/gmb-posts-scheduler";
+import { GmbPositionMap } from "@/components/gmb/gmb-position-map";
 import {
   Store,
   MessageSquare,
@@ -16,12 +17,13 @@ import {
   AlertCircle,
   ExternalLink,
   Layers,
+  Radar,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { GmbSelectProfileModal } from "@/components/gmb/gmb-select-profile-modal";
 
-type GmbTab = "connect" | "magic-qr" | "reviews" | "posts" | "scheduling";
+type GmbTab = "connect" | "magic-qr" | "reviews" | "posts" | "scheduling" | "position-map";
 
 export default function GmbPage() {
   const [activeTab, setActiveTab] = useState<GmbTab>("connect");
@@ -134,6 +136,12 @@ export default function GmbPage() {
       label: "5. Scheduling",
       icon: Calendar,
       badge: "Auto-Queue",
+    },
+    {
+      id: "position-map" as GmbTab,
+      label: "6. Position Map",
+      icon: Radar,
+      badge: "Live Rank",
     },
   ];
 
@@ -298,6 +306,7 @@ export default function GmbPage() {
         {activeTab === "reviews" && <GmbReviews />}
         {activeTab === "posts" && <GmbPostsScheduler initialTab="create" />}
         {activeTab === "scheduling" && <GmbPostsScheduler initialTab="scheduled" />}
+        {activeTab === "position-map" && <GmbPositionMap />}
       </div>
 
       {/* Select Business Profile Modal */}

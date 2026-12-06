@@ -1,0 +1,948 @@
+"use client";
+
+import { useState, useEffect, useMemo, useCallback } from "react";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { toast } from "sonner";
+import {
+  MapPin,
+  Search,
+  RefreshCw,
+  Plus,
+  X,
+  Star,
+  ExternalLink,
+  KeyRound,
+  Radar,
+  ZoomIn,
+  ZoomOut,
+  CheckCircle2,
+  AlertCircle,
+  Clock,
+  Store,
+  TrendingUp,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import type {
+  PositionScanSummary,
+  GridPinResult,
+  CompetitorResult,
+} from "@/lib/google/position-map";
+
+interface BusinessInfo {
+  id: string;
+  location_name: string;
+  address: string | null;
+  primary_category: string | null;
+  website: string | null;
+  placeId: string | null;
+  mapsUri: string | null;
+  lat: number | null;
+  lng: number | null;
+}
+
+// Web Mercator projection helpers for crisp real CartoDB map tiles
+function latLngToWorldPx(lat: number, lng: number, zoom: number) {
+  const scale = 256 * Math.pow(2, zoom);
+  const x = ((lng + 180) / 360) * scale;
+  const sinLat = Math.sin((lat * Math.PI) / 180);
+  const clamped = Math.max(-0.9999, Math.min(0.9999, sinLat));
+  const y =
+    (0.5 - Math.log((1 + clamped) / (1 - clamped)) / (4 * Math.PI)) * scale;
+  return { x, y };
+}
+
+function defaultZoomForRadius(radiusKm: number): number {
+  if (radiusKm <= 2) return 13;
+  if (radiusKm <= 5) return 12;
+  if (radiusKm <= 10) return 11;
+  return 10;
+}
+
+function pinColors(rank: number | null) {
+  if (rank !== null && rank <= 3) {
+    return {
+      halo: "bg-emerald-500/20 border-emerald-500/35",
+      badge: "bg-emerald-500 text-white shadow-emerald-500/30",
+      pill: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30",
+    };
+  }
+  if (rank !== null && rank <= 10) {
+    return {
+      halo: "bg-amber-500/20 border-amber-500/35",
+      badge: "bg-orange-500 text-white shadow-orange-500/30",
+      pill: "bg-orange-500/15 text-orange-600 dark:text-orange-400 border-orange-500/30",
+    };
+  }
+  return {
+    halo: "bg-rose-500/20 border-rose-500/35",
+    badge: "bg-rose-500 text-white shadow-rose-500/30",
+    pill: "bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30",
+  };
+}
+
+export function GmbPositionMap() {
+  const [loading, setLoading] = useState(true);
+  const [placesApiConfigured, setPlacesApiConfigured] = useState(false);
+  const [business, setBusiness] = useState<BusinessInfo | null>(null);
+  const [keywords, setKeywords] = useState<string[]>([]);
+  const [selectedKeyword, setSelectedKeyword] = useState<string>("");
+  const [newKeyword, setNewKeyword] = useState("");
+  const [scansByKeyword, setScansByKeyword] = useState<
+    Record<string, PositionScanSummary>
+  >({});
+
+  const [gridSize, setGridSize] = useState<3 | 5>(3);
+  const [radiusKm, setRadiusKm] = useState<number>(5);
+  const [isScanning, setIsScanning] = useState(false);
+  const [selectedPinIndex, setSelectedPinIndex] = useState<number | null>(null);
+  const [zoomOffset, setZoomOffset] = useState<number>(0);
+
+  // API Key Setup Panel
+  const [showKeySetup, setShowKeySetup] = useState(false);
+  const [apiKeyInput, setApiKeyInput] = useState("");
+  const [isSavingKey, setIsSavingKey] = useState(false);
+
+  const loadState = useCallback(async () => {
+    try {
+      setLoading(true);
+      const res = await fetch("/api/gmb/position-map");
+      const data = await res.json();
+      if (res.ok) {
+        setPlacesApiConfigured(!!data.placesApiConfigured);
+        setBusiness(data.location || null);
+        const kws: string[] = Array.isArray(data.keywords) ? data.keywords : [];
+        setKeywords(kws);
+        setScansByKeyword(data.scansByKeyword || {});
+        if (kws.length > 0) {
+          setSelectedKeyword((prev) => (prev && kws.includes(prev) ? prev : kws[0]));
+        }
+      }
+    } catch (err) {
+      console.error("Failed to load Position Map:", err);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadState();
+  }, [loadState]);
+
+  const activeScan: PositionScanSummary | null = useMemo(() => {
+    if (!selectedKeyword) return null;
+    return scansByKeyword[selectedKeyword.toLowerCase()] || null;
+  }, [scansByKeyword, selectedKeyword]);
+
+  const selectedPin: GridPinResult | null = useMemo(() => {
+    if (!activeScan || selectedPinIndex === null) return null;
+    return activeScan.pins.find((p) => p.index === selectedPinIndex) || null;
+  }, [activeScan, selectedPinIndex]);
+
+  const displayedCompetitors: CompetitorResult[] = useMemo(() => {
+    if (selectedPin) return selectedPin.competitors;
+    if (activeScan) return activeScan.topCompetitors;
+    return [];
+  }, [activeScan, selectedPin]);
+
+  const handleSaveApiKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!apiKeyInput.trim()) {
+      toast.error("Please paste your Google Places API Key");
+      return;
+    }
+    try {
+      setIsSavingKey(true);
+      const res = await fetch("/api/gmb/position-map", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "save_key", apiKey: apiKeyInput.trim() }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        toast.success(data.message || "Google Places API Key verified & saved!");
+        setPlacesApiConfigured(true);
+        setShowKeySetup(false);
+        setApiKeyInput("");
+        await loadState();
+      } else {
+        toast.error(data.error || "Failed to verify Google Places API Key", {
+          duration: 7000,
+        });
+      }
+    } catch (err: any) {
+      toast.error(err.message || "Network error verifying key");
+    } finally {
+      setIsSavingKey(false);
+    }
+  };
+
+  const persistKeywords = async (nextList: string[]) => {
+    setKeywords(nextList);
+    try {
+      await fetch("/api/gmb/position-map", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "save_keywords", keywords: nextList }),
+      });
+    } catch {
+      // non-fatal
+    }
+  };
+
+  const handleAddKeyword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const kw = newKeyword.trim();
+    if (!kw) return;
+    if (keywords.some((k) => k.toLowerCase() === kw.toLowerCase())) {
+      setSelectedKeyword(
+        keywords.find((k) => k.toLowerCase() === kw.toLowerCase()) || kw
+      );
+      setNewKeyword("");
+      return;
+    }
+    const next = [...keywords, kw].slice(0, 12);
+    setNewKeyword("");
+    setSelectedKeyword(kw);
+    setSelectedPinIndex(null);
+    await persistKeywords(next);
+  };
+
+  const handleRemoveKeyword = async (kw: string) => {
+    const next = keywords.filter((k) => k !== kw);
+    if (selectedKeyword === kw) {
+      setSelectedKeyword(next[0] || "");
+      setSelectedPinIndex(null);
+    }
+    await persistKeywords(next);
+  };
+
+  const handleRunScan = async (keywordOverride?: string) => {
+    const targetKw = (keywordOverride || selectedKeyword).trim();
+    if (!targetKw) {
+      toast.error("Please add or select a keyword first.");
+      return;
+    }
+    if (!placesApiConfigured) {
+      setShowKeySetup(true);
+      toast.info("Please connect your Google Places API Key first to fetch live Google Maps ranks.");
+      return;
+    }
+
+    try {
+      setIsScanning(true);
+      setSelectedPinIndex(null);
+      setZoomOffset(0);
+      const res = await fetch("/api/gmb/position-map", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "scan",
+          keyword: targetKw,
+          gridSize,
+          radiusKm,
+        }),
+      });
+      const data = await res.json();
+      if (data.needsPlacesApiKey) {
+        setPlacesApiConfigured(false);
+        setShowKeySetup(true);
+        toast.error(data.error || "Google Places API Key required.");
+      } else if (res.ok && data.success && data.scan) {
+        setScansByKeyword((prev) => ({
+          ...prev,
+          [targetKw.toLowerCase()]: data.scan,
+        }));
+        if (Array.isArray(data.keywords)) {
+          setKeywords(data.keywords);
+        }
+        const avgLabel =
+          data.scan.averageRank !== null
+            ? `Avg Rank #${data.scan.averageRank} (${data.scan.visibilityPct}% visibility)`
+            : "Not in Top 20 yet";
+        toast.success(`Live scan complete for "${targetKw}" — ${avgLabel}!`);
+      } else {
+        toast.error(data.error || "Failed to scan Google Maps positions", {
+          duration: 7000,
+        });
+      }
+    } catch (err: any) {
+      toast.error(err.message || "Network error during scan");
+    } finally {
+      setIsScanning(false);
+    }
+  };
+
+  // Interactive Tile Map Computation
+  const mapCenterLat = activeScan?.centerLat ?? business?.lat ?? 28.6139;
+  const mapCenterLng = activeScan?.centerLng ?? business?.lng ?? 77.209;
+  const baseZoom = defaultZoomForRadius(activeScan?.radiusKm ?? radiusKm);
+  const zoom = Math.max(9, Math.min(16, baseZoom + zoomOffset));
+
+  const mapWidth = 760;
+  const mapHeight = 560;
+  const centerWorld = latLngToWorldPx(mapCenterLat, mapCenterLng, zoom);
+
+  const tiles = useMemo(() => {
+    const startX = Math.floor((centerWorld.x - mapWidth / 2) / 256) - 1;
+    const endX = Math.floor((centerWorld.x + mapWidth / 2) / 256) + 1;
+    const startY = Math.floor((centerWorld.y - mapHeight / 2) / 256) - 1;
+    const endY = Math.floor((centerWorld.y + mapHeight / 2) / 256) + 1;
+    const maxTile = Math.pow(2, zoom);
+    const list: Array<{ key: string; url: string; left: number; top: number }> = [];
+
+    for (let tx = startX; tx <= endX; tx++) {
+      for (let ty = startY; ty <= endY; ty++) {
+        if (ty < 0 || ty >= maxTile) continue;
+        const wrappedX = ((tx % maxTile) + maxTile) % maxTile;
+        const sub = ["a", "b", "c"][Math.abs(tx + ty) % 3];
+        list.push({
+          key: `${zoom}-${tx}-${ty}`,
+          url: `https://${sub}.basemaps.cartocdn.com/light_all/${zoom}/${wrappedX}/${ty}@2x.png`,
+          left: tx * 256 - (centerWorld.x - mapWidth / 2),
+          top: ty * 256 - (centerWorld.y - mapHeight / 2),
+        });
+      }
+    }
+    return list;
+  }, [centerWorld.x, centerWorld.y, zoom]);
+
+  const displayRank =
+    selectedPin !== null
+      ? selectedPin.rank
+      : activeScan?.averageRank ?? null;
+  const displayColors = pinColors(displayRank);
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-20 rounded-3xl border border-border/70 bg-card/60">
+        <div className="flex flex-col items-center gap-2 text-muted-foreground">
+          <RefreshCw className="size-6 animate-spin text-amber-500" />
+          <p className="text-xs font-medium">Loading Position Map...</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* API Key Setup Banner / Panel (shown when not configured or user clicks API Key button) */}
+      {(!placesApiConfigured || showKeySetup) && (
+        <Card className="rounded-3xl border-amber-500/40 bg-gradient-to-br from-amber-500/[0.08] via-card to-card shadow-sm">
+          <CardContent className="p-5 sm:p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="size-10 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-500 flex items-center justify-center shrink-0">
+                  <KeyRound className="size-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                    Setup Google Places API (New) Key for Real Live Rankings
+                    {placesApiConfigured && (
+                      <Badge className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 text-[10px]">
+                        Connected
+                      </Badge>
+                    )}
+                  </h3>
+                  <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
+                    Uses official Google Maps Places API (New) to check your real live rank (#1–#20) across every grid pin around your city — Google provides free monthly Maps Platform credit covering thousands of checks.
+                  </p>
+                </div>
+              </div>
+              {placesApiConfigured && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setShowKeySetup(false)}
+                  className="h-8 w-8 p-0 rounded-xl"
+                >
+                  <X className="size-4" />
+                </Button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-[11px] text-muted-foreground bg-muted/40 p-3.5 rounded-2xl border border-border/60">
+              <div>
+                <strong className="text-foreground">1. Open Google Cloud Console</strong>
+                <p className="mt-0.5">Select the same Google Cloud project you use for Google Business.</p>
+              </div>
+              <div>
+                <strong className="text-foreground">2. Enable &quot;Places API (New)&quot;</strong>
+                <p className="mt-0.5">Go to APIs &amp; Services → Library → Search &quot;Places API (New)&quot; → Enable.</p>
+              </div>
+              <div>
+                <strong className="text-foreground">3. Create &amp; Paste API Key</strong>
+                <p className="mt-0.5">Go to Credentials → Create Credentials → API Key, then paste it below.</p>
+              </div>
+            </div>
+
+            <form onSubmit={handleSaveApiKey} className="flex flex-col sm:flex-row gap-2">
+              <Input
+                type="password"
+                value={apiKeyInput}
+                onChange={(e) => setApiKeyInput(e.target.value)}
+                placeholder="AIzaSy..."
+                className="flex-1 h-9 rounded-xl text-xs font-mono bg-background"
+              />
+              <Button
+                type="submit"
+                disabled={isSavingKey}
+                className="h-9 px-5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-600 text-slate-950 shrink-0"
+              >
+                {isSavingKey ? (
+                  <>
+                    <RefreshCw className="size-3.5 mr-1.5 animate-spin" />
+                    Verifying with Google...
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="size-3.5 mr-1.5" />
+                    Verify &amp; Save API Key
+                  </>
+                )}
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Main Localo-Style 2-Column Position Map Workspace */}
+      <div className="grid grid-cols-1 lg:grid-cols-[360px_1fr] gap-4 items-start">
+        {/* LEFT PANEL: Keywords + Your Rank & Visibility + Competitors */}
+        <div className="space-y-4 bg-card rounded-3xl border border-border/80 p-4 sm:p-5 shadow-xs">
+          {/* Keywords Header + Chips */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-foreground">
+                Keywords ({keywords.length})
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowKeySetup((s) => !s)}
+                className="text-[11px] font-semibold text-muted-foreground hover:text-primary flex items-center gap-1"
+              >
+                <KeyRound className="size-3" />
+                {placesApiConfigured ? "API Key Active" : "Setup API Key"}
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {keywords.map((kw) => {
+                const isActive = kw === selectedKeyword;
+                const hasScan = !!scansByKeyword[kw.toLowerCase()];
+                return (
+                  <div
+                    key={kw}
+                    className={cn(
+                      "group inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-all cursor-pointer",
+                      isActive
+                        ? "bg-primary text-primary-foreground border-primary shadow-xs"
+                        : "bg-muted/50 text-foreground/80 border-border/70 hover:bg-muted"
+                    )}
+                    onClick={() => {
+                      setSelectedKeyword(kw);
+                      setSelectedPinIndex(null);
+                    }}
+                  >
+                    <span className="truncate max-w-[160px]">{kw}</span>
+                    {hasScan && !isActive && (
+                      <span className="size-1.5 rounded-full bg-emerald-500" />
+                    )}
+                    {keywords.length > 1 && (
+                      <button
+                        type="button"
+                        aria-label={`Remove ${kw}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleRemoveKeyword(kw);
+                        }}
+                        className={cn(
+                          "ml-0.5 rounded-full p-0.5 opacity-60 hover:opacity-100",
+                          isActive ? "hover:bg-white/20" : "hover:bg-foreground/10"
+                        )}
+                      >
+                        <X className="size-2.5" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Add New Keyword Input */}
+            <form onSubmit={handleAddKeyword} className="flex items-center gap-1.5 pt-1">
+              <div className="relative flex-1">
+                <Search className="size-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={newKeyword}
+                  onChange={(e) => setNewKeyword(e.target.value)}
+                  placeholder="Add keyword (e.g. photo studio near me)"
+                  className="pl-8 h-8 text-xs rounded-xl bg-background"
+                />
+              </div>
+              <Button
+                type="submit"
+                size="sm"
+                variant="outline"
+                className="h-8 px-2.5 rounded-xl text-xs font-semibold shrink-0"
+              >
+                <Plus className="size-3.5" />
+              </Button>
+            </form>
+          </div>
+
+          {/* Your Business Rank & Visibility Card (Localo-style) */}
+          <div className="rounded-2xl border border-primary/25 bg-gradient-to-br from-primary/[0.06] via-card to-card p-4 space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 mb-1">
+                  <Badge
+                    variant="outline"
+                    className={cn("text-[10px] font-extrabold px-2 py-0.5", displayColors.pill)}
+                  >
+                    {displayRank !== null
+                      ? `Rank #${displayRank}`
+                      : activeScan
+                        ? "Rank 20+"
+                        : "Not Scanned"}
+                  </Badge>
+                  {selectedPin && (
+                    <span className="text-[10px] font-semibold text-muted-foreground">
+                      Pin #{selectedPin.index + 1}
+                    </span>
+                  )}
+                </div>
+                <h4 className="text-sm font-bold text-foreground truncate">
+                  {business?.location_name || "Your Google Business Profile"}
+                </h4>
+                {business?.primary_category && (
+                  <p className="text-[11px] text-muted-foreground truncate">
+                    {business.primary_category}
+                  </p>
+                )}
+              </div>
+              <div className="size-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center shrink-0">
+                <Store className="size-5 text-primary" />
+              </div>
+            </div>
+
+            {/* Business Visibility Bar */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-semibold text-muted-foreground">
+                  Business Visibility
+                </span>
+                <span className="font-bold text-foreground">
+                  {activeScan ? `${activeScan.visibilityPct}%` : "—"}
+                </span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+                <div
+                  className={cn(
+                    "h-full rounded-full transition-all duration-500",
+                    (activeScan?.visibilityPct ?? 0) >= 60
+                      ? "bg-emerald-500"
+                      : (activeScan?.visibilityPct ?? 0) >= 30
+                        ? "bg-amber-500"
+                        : "bg-rose-500"
+                  )}
+                  style={{ width: `${activeScan ? activeScan.visibilityPct : 0}%` }}
+                />
+              </div>
+            </div>
+
+            {/* Area Difficulty + Top 3 Share */}
+            <div className="flex items-center justify-between text-[11px] pt-0.5">
+              <div className="flex items-center gap-1.5">
+                <span className="text-muted-foreground font-medium">Area Difficulty:</span>
+                {activeScan ? (
+                  <Badge
+                    variant="outline"
+                    className={cn(
+                      "text-[10px] font-extrabold px-1.5 py-0",
+                      activeScan.areaDifficulty === "LOW"
+                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                        : activeScan.areaDifficulty === "MEDIUM"
+                          ? "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                          : "border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                    )}
+                  >
+                    {activeScan.areaDifficulty}
+                  </Badge>
+                ) : (
+                  <span className="font-semibold text-muted-foreground">—</span>
+                )}
+              </div>
+              {activeScan && (
+                <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                  Top 3: {activeScan.top3Count}/{activeScan.totalPins} pins
+                </span>
+              )}
+            </div>
+
+            {/* Primary CTA: Check Live Position */}
+            <div className="flex items-center gap-2 pt-1">
+              <Button
+                type="button"
+                size="sm"
+                disabled={isScanning || !selectedKeyword}
+                onClick={() => void handleRunScan()}
+                className="flex-1 h-9 rounded-xl text-xs font-bold bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm"
+              >
+                {isScanning ? (
+                  <>
+                    <RefreshCw className="size-3.5 mr-1.5 animate-spin" />
+                    Scanning {gridSize * gridSize} Map Pins...
+                  </>
+                ) : (
+                  <>
+                    <Radar className="size-3.5 mr-1.5" />
+                    Check Live Position
+                  </>
+                )}
+              </Button>
+              {business?.mapsUri && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => window.open(business.mapsUri!, "_blank")}
+                  title="Open in Google Maps"
+                  className="h-9 px-2.5 rounded-xl shrink-0"
+                >
+                  <ExternalLink className="size-3.5" />
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {/* Competitors List */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                <TrendingUp className="size-3.5 text-amber-500" />
+                Competitors ({displayedCompetitors.length})
+              </span>
+              {selectedPin && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedPinIndex(null)}
+                  className="text-[10px] font-bold text-primary hover:underline"
+                >
+                  Show All Pins Avg
+                </button>
+              )}
+            </div>
+
+            {displayedCompetitors.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-border/80 bg-muted/20 p-5 text-center space-y-1.5">
+                <MapPin className="size-5 text-muted-foreground mx-auto opacity-60" />
+                <p className="text-xs font-semibold text-foreground">
+                  No scan data for &quot;{selectedKeyword || "keyword"}&quot; yet
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  Click <strong>Check Live Position</strong> to see real Google Maps competitors &amp; your exact rank.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1 [scrollbar-width:thin]">
+                {displayedCompetitors.map((comp) => {
+                  const colors = pinColors(comp.rank);
+                  return (
+                    <div
+                      key={`${comp.placeId || comp.name}-${comp.rank}`}
+                      className={cn(
+                        "rounded-2xl border p-3 transition-all space-y-1",
+                        comp.isOwnBusiness
+                          ? "border-primary/50 bg-primary/[0.08] ring-1 ring-primary/30"
+                          : "border-border/70 bg-card/60 hover:bg-muted/40"
+                      )}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className={cn(
+                              "inline-flex shrink-0 items-center justify-center rounded-md border px-1.5 py-0.5 text-[10px] font-extrabold",
+                              colors.pill
+                            )}
+                          >
+                            Rank {comp.rank}
+                          </span>
+                          <p className="text-xs font-bold text-foreground truncate">
+                            {comp.name}
+                          </p>
+                        </div>
+                        {comp.isOwnBusiness && (
+                          <Badge className="bg-primary text-primary-foreground text-[9px] px-1.5 py-0 shrink-0">
+                            YOU
+                          </Badge>
+                        )}
+                      </div>
+
+                      {comp.address && (
+                        <p className="text-[10px] text-muted-foreground line-clamp-1">
+                          {comp.address}
+                        </p>
+                      )}
+
+                      <div className="flex items-center justify-between pt-0.5 text-[10px]">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-muted-foreground truncate max-w-[140px]">
+                            {comp.category}
+                          </span>
+                          {comp.rating !== null && (
+                            <span className="inline-flex items-center gap-0.5 font-bold text-amber-500 shrink-0">
+                              <Star className="size-2.5 fill-amber-400 text-amber-400" />
+                              {comp.rating.toFixed(1)}
+                              <span className="text-muted-foreground font-normal">
+                                ({comp.reviewCount})
+                              </span>
+                            </span>
+                          )}
+                        </div>
+                        {comp.mapsUri && (
+                          <a
+                            href={comp.mapsUri}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-0.5 text-primary hover:underline font-semibold shrink-0"
+                          >
+                            Maps <ExternalLink className="size-2.5" />
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* RIGHT PANEL: Real CartoDB Street Map + Geo-Grid Rank Pins */}
+        <div className="relative rounded-3xl border border-border/80 bg-[#e8ecef] dark:bg-slate-900 overflow-hidden shadow-xs min-h-[560px] flex flex-col">
+          {/* Floating Top Controls */}
+          <div className="absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+            {/* Grid Size & Radius Pills */}
+            <div className="flex flex-wrap items-center gap-1.5 pointer-events-auto">
+              <div className="flex items-center rounded-xl bg-card/95 backdrop-blur-md border border-border/80 p-1 shadow-md">
+                {([3, 5] as const).map((size) => (
+                  <button
+                    key={size}
+                    type="button"
+                    onClick={() => setGridSize(size)}
+                    className={cn(
+                      "px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all",
+                      gridSize === size
+                        ? "bg-primary text-primary-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {size}×{size} ({size * size} pins)
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center rounded-xl bg-card/95 backdrop-blur-md border border-border/80 p-1 shadow-md">
+                {[2, 5, 10].map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setRadiusKm(r)}
+                    className={cn(
+                      "px-2 py-1 rounded-lg text-[11px] font-bold transition-all",
+                      radiusKm === r
+                        ? "bg-amber-500 text-slate-950 shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {r} km
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Timestamp + Zoom Controls */}
+            <div className="flex items-center gap-1.5 pointer-events-auto">
+              {activeScan?.scannedAt && (
+                <div className="hidden sm:flex items-center gap-1.5 rounded-xl bg-card/95 backdrop-blur-md border border-border/80 px-3 py-1.5 text-[11px] font-semibold text-foreground shadow-md">
+                  <Clock className="size-3 text-primary" />
+                  <span>
+                    {new Date(activeScan.scannedAt).toLocaleString(undefined, {
+                      month: "short",
+                      day: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </span>
+                </div>
+              )}
+              <div className="flex items-center rounded-xl bg-card/95 backdrop-blur-md border border-border/80 p-1 shadow-md">
+                <button
+                  type="button"
+                  onClick={() => setZoomOffset((z) => Math.min(2, z + 1))}
+                  aria-label="Zoom in"
+                  className="p-1.5 rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  <ZoomIn className="size-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setZoomOffset((z) => Math.max(-2, z - 1))}
+                  aria-label="Zoom out"
+                  className="p-1.5 rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  <ZoomOut className="size-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Interactive Map Canvas */}
+          <div className="relative w-full flex-1 min-h-[560px] overflow-hidden select-none">
+            <div
+              className="absolute left-1/2 top-1/2"
+              style={{
+                width: `${mapWidth}px`,
+                height: `${mapHeight}px`,
+                transform: "translate(-50%, -50%)",
+              }}
+            >
+              {/* Crisp CartoDB Positron Street Map Tiles */}
+              {tiles.map((t) => (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  key={t.key}
+                  src={t.url}
+                  alt=""
+                  draggable={false}
+                  className="absolute max-w-none pointer-events-none opacity-95 dark:opacity-80"
+                  style={{
+                    width: "256px",
+                    height: "256px",
+                    left: `${t.left}px`,
+                    top: `${t.top}px`,
+                  }}
+                />
+              ))}
+
+              {/* Business Center Pin (when no scan run yet) */}
+              {!activeScan && (
+                <div
+                  className="absolute -translate-x-1/2 -translate-y-1/2 z-10 flex flex-col items-center"
+                  style={{ left: `${mapWidth / 2}px`, top: `${mapHeight / 2}px` }}
+                >
+                  <div className="size-16 rounded-full bg-primary/15 border border-primary/30 flex items-center justify-center animate-pulse">
+                    <div className="size-9 rounded-full bg-primary text-primary-foreground shadow-lg flex items-center justify-center">
+                      <Store className="size-4" />
+                    </div>
+                  </div>
+                  <div className="mt-2 rounded-xl bg-card/95 backdrop-blur-md border border-border px-3 py-1.5 text-[11px] font-bold text-foreground shadow-lg text-center">
+                    {business?.location_name || "Your Business Location"}
+                    <p className="text-[10px] font-normal text-muted-foreground">
+                      Click &quot;Check Live Position&quot; to plot {gridSize * gridSize} rank pins
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Live Scanned Geo-Grid Rank Pins (Localo Style!) */}
+              {activeScan?.pins.map((pin) => {
+                const ptWorld = latLngToWorldPx(pin.lat, pin.lng, zoom);
+                const x = ptWorld.x - (centerWorld.x - mapWidth / 2);
+                const y = ptWorld.y - (centerWorld.y - mapHeight / 2);
+                const colors = pinColors(pin.rank);
+                const isSelected = selectedPinIndex === pin.index;
+
+                return (
+                  <button
+                    key={pin.index}
+                    type="button"
+                    onClick={() =>
+                      setSelectedPinIndex(isSelected ? null : pin.index)
+                    }
+                    title={`Pin #${pin.index + 1} (${pin.lat.toFixed(4)}, ${pin.lng.toFixed(4)}) — ${
+                      pin.rank ? `Rank #${pin.rank}` : "Rank 20+"
+                    }`}
+                    className={cn(
+                      "group absolute -translate-x-1/2 -translate-y-1/2 flex items-center justify-center rounded-full border transition-all duration-150 focus:outline-none",
+                      activeScan.gridSize === 5 ? "size-14" : "size-20",
+                      colors.halo,
+                      isSelected
+                        ? "z-20 scale-110 ring-2 ring-primary shadow-xl"
+                        : "z-10 hover:z-20 hover:scale-105"
+                    )}
+                    style={{ left: `${x}px`, top: `${y}px` }}
+                  >
+                    <span
+                      className={cn(
+                        "relative flex items-center justify-center rounded-full font-black shadow-md transition-transform",
+                        activeScan.gridSize === 5
+                          ? "size-8 text-xs"
+                          : "size-9 text-xs",
+                        colors.badge,
+                        pin.isCenter && "ring-2 ring-white"
+                      )}
+                    >
+                      {pin.rank !== null ? pin.rank : "20+"}
+
+                      {/* Rank delta badge (+2 / -1) */}
+                      {pin.delta !== null && pin.delta !== 0 && (
+                        <span
+                          className={cn(
+                            "absolute -top-2 -right-2.5 rounded-full px-1 py-0.2 text-[9px] font-extrabold leading-tight shadow-sm border border-white",
+                            pin.delta > 0
+                              ? "bg-emerald-600 text-white"
+                              : "bg-rose-600 text-white"
+                          )}
+                        >
+                          {pin.delta > 0 ? `+${pin.delta}` : pin.delta}
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Scanning Overlay */}
+            {isScanning && (
+              <div className="absolute inset-0 z-30 bg-background/60 backdrop-blur-xs flex items-center justify-center">
+                <div className="rounded-2xl bg-card border border-border p-5 shadow-2xl flex flex-col items-center gap-2.5 max-w-xs text-center">
+                  <Radar className="size-8 text-primary animate-spin" />
+                  <p className="text-sm font-bold text-foreground">
+                    Checking Live Google Maps Positions...
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Querying {gridSize * gridSize} GPS grid points around your business for{" "}
+                    <strong className="text-foreground">&quot;{selectedKeyword}&quot;</strong>.
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Bottom Legend Bar */}
+          <div className="z-20 flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-card/95 backdrop-blur-md border-t border-border/70 text-[11px]">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                <span className="size-2.5 rounded-full bg-emerald-500" /> 1–3 Top Pack
+              </span>
+              <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                <span className="size-2.5 rounded-full bg-orange-500" /> 4–10 Good
+              </span>
+              <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                <span className="size-2.5 rounded-full bg-rose-500" /> 11–20 / 20+ Low
+              </span>
+            </div>
+            <span className="text-[10px] text-muted-foreground flex items-center gap-1">
+              <AlertCircle className="size-3" /> Click any rank pin on the map to inspect competitors at that spot
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
