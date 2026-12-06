@@ -21,10 +21,10 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { GmbSelectProfileModal } from "@/components/gmb/gmb-select-profile-modal";
 
-type GmbTab = "reviews" | "posts" | "scheduling" | "magic-qr" | "connect";
+type GmbTab = "connect" | "magic-qr" | "reviews" | "posts" | "scheduling";
 
 export default function GmbPage() {
-  const [activeTab, setActiveTab] = useState<GmbTab>("reviews");
+  const [activeTab, setActiveTab] = useState<GmbTab>("connect");
   const [storefrontName, setStorefrontName] = useState<string>("Loading Business Profile...");
   const [isGoogleConnected, setIsGoogleConnected] = useState<boolean>(false);
   const [activeLocation, setActiveLocation] = useState<any>(null);
@@ -106,34 +106,34 @@ export default function GmbPage() {
 
   const tabs = [
     {
+      id: "connect" as GmbTab,
+      label: "1. Connect Profile",
+      icon: Store,
+      badge: isGoogleConnected ? "Connected" : "Setup",
+    },
+    {
+      id: "magic-qr" as GmbTab,
+      label: "2. Magic QR",
+      icon: QrCode,
+      badge: "5★ Funnel",
+    },
+    {
       id: "reviews" as GmbTab,
-      label: "Reviews",
+      label: "3. Reviews",
       icon: MessageSquare,
       badge: "AI Replies",
     },
     {
       id: "posts" as GmbTab,
-      label: "AI Posts",
+      label: "4. AI Posts",
       icon: Sparkles,
       badge: "Generator",
     },
     {
       id: "scheduling" as GmbTab,
-      label: "Scheduling",
+      label: "5. Scheduling",
       icon: Calendar,
       badge: "Auto-Queue",
-    },
-    {
-      id: "magic-qr" as GmbTab,
-      label: "Magic QR",
-      icon: QrCode,
-      badge: "5★ Funnel",
-    },
-    {
-      id: "connect" as GmbTab,
-      label: "Business Profile",
-      icon: Store,
-      badge: "1:1 Connected",
     },
   ];
 
@@ -288,11 +288,16 @@ export default function GmbPage() {
 
       {/* Active Module Tab Content */}
       <div className="min-w-0 animate-in fade-in duration-200">
+        {activeTab === "connect" && (
+          <GbpConnect
+            onProfileChanged={fetchStorefront}
+            onContinueNext={() => setActiveTab("magic-qr")}
+          />
+        )}
+        {activeTab === "magic-qr" && <GmbMagicQr />}
         {activeTab === "reviews" && <GmbReviews />}
         {activeTab === "posts" && <GmbPostsScheduler initialTab="create" />}
         {activeTab === "scheduling" && <GmbPostsScheduler initialTab="scheduled" />}
-        {activeTab === "magic-qr" && <GmbMagicQr />}
-        {activeTab === "connect" && <GbpConnect />}
       </div>
 
       {/* Select Business Profile Modal */}

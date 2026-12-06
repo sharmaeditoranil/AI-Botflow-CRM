@@ -24,8 +24,10 @@ import {
   AlertCircle,
   HelpCircle,
   Layers,
+  ArrowRight,
 } from "lucide-react";
 import { GmbSelectProfileModal } from "./gmb-select-profile-modal";
+import { cn } from "@/lib/utils";
 
 export interface GmbLocation {
   id: string;
@@ -36,15 +38,23 @@ export interface GmbLocation {
   website: string | null;
   primary_category: string | null;
   is_verified?: boolean;
+  metadata?: Record<string, any>;
 }
 
-export function GbpConnect() {
+interface GbpConnectProps {
+  onProfileChanged?: () => void;
+  onContinueNext?: () => void;
+}
+
+export function GbpConnect({ onProfileChanged, onContinueNext }: GbpConnectProps = {}) {
   const [isConnected, setIsConnected] = useState(false);
   const [connectedEmail, setConnectedEmail] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
   const [googleAppConfigured, setGoogleAppConfigured] = useState(true);
   const [totalLocationsCount, setTotalLocationsCount] = useState<number>(0);
+  const [allLocations, setAllLocations] = useState<GmbLocation[]>([]);
+  const [selectingLocId, setSelectingLocId] = useState<string | null>(null);
   const [isSelectModalOpen, setIsSelectModalOpen] = useState(false);
   const [reconnectNotice, setReconnectNotice] = useState<string | null>(null);
 
@@ -67,7 +77,9 @@ export function GbpConnect() {
 
       if (data) {
         setGoogleAppConfigured(data.googleAppConfigured ?? true);
-        setTotalLocationsCount(data.totalLocations || data.locations?.length || 0);
+        const locs: GmbLocation[] = Array.isArray(data.locations) ? data.locations : [];
+        setAllLocations(locs);
+        setTotalLocationsCount(data.totalLocations || locs.length || 0);
         if (data.connected) {
           setIsConnected(true);
           setConnectedEmail(data.account?.email || "Google Connected");
@@ -118,6 +130,29 @@ export function GbpConnect() {
     }
   };
 
+  const handleSelectInlineProfile = async (loc: GmbLocation) => {
+    try {
+      setSelectingLocId(loc.id);
+      const res = await fetch("/api/gmb/locations/select", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ locationId: loc.id }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        toast.success(`"${loc.location_name}" is now your active Google Business Profile!`);
+        await loadConfig();
+        onProfileChanged?.();
+      } else {
+        toast.error(data.error || "Failed to switch business profile");
+      }
+    } catch (err: any) {
+      toast.error(err.message || "Network error selecting profile");
+    } finally {
+      setSelectingLocId(null);
+    }
+  };
+
   const handleDisconnect = async () => {
     if (!confirm("Are you sure you want to disconnect this Google Business Profile?")) return;
     try {
@@ -127,6 +162,7 @@ export function GbpConnect() {
         setIsConnected(false);
         setConnectedEmail(null);
         await loadConfig();
+        onProfileChanged?.();
       } else {
         toast.error("Failed to disconnect Google account");
       }
@@ -163,6 +199,7 @@ export function GbpConnect() {
         toast.success("Business profile saved successfully!");
         setIsEditing(false);
         await loadConfig();
+        onProfileChanged?.();
       } else {
         toast.error(data.error || "Failed to save profile");
       }
@@ -336,6 +373,149 @@ export function GbpConnect() {
             {isConnecting ? "Redirecting..." : "Reconnect Google"}
           </Button>
         </div>
+      )}
+
+      {/* Inline Business Selector Card: Choose which Google Business Profile from this email to connect */}
+      {isConnected && allLocations.length > 0 && (
+        <Card className="rounded-3xl border-border/70 shadow-sm overflow-hidden">
+          <CardHeader className="p-5 sm:p-6 pb-4 border-b border-border/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-gradient-to-r from-amber-500/5 via-transparent to-transparent">
+            <div>
+              <div className="flex items-center gap-2 mb-1">
+                <Badge
+                  variant="outline"
+                  className="bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30 text-[10px] font-bold"
+                >
+                  Step 2 • Choose Business Profile
+                </Badge>
+                <span className="text-[11px] text-muted-foreground">
+                  {allLocations.length} {allLocations.length === 1 ? "profile" : "profiles"} linked to{" "}
+                  <strong className="text-foreground">{connectedEmail}</strong>
+                </span>
+              </div>
+              <CardTitle className="text-base font-bold flex items-center gap-2 text-foreground">
+                <Layers className="size-4 text-amber-500" />
+                Select Which Business to Connect Here
+              </CardTitle>
+              <CardDescription className="text-xs mt-0.5">
+                {allLocations.length > 1
+                  ? "Multiple Google Business listings are linked to this Gmail account. Click any business below to connect it as your active profile."
+                  : "This Google Business listing is connected to your CRM workspace."}
+              </CardDescription>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={handleSyncWithGoogle}
+                disabled={isSyncing}
+                className="text-xs font-semibold h-8 rounded-xl"
+              >
+                <RefreshCw className={cn("size-3.5 mr-1.5", isSyncing && "animate-spin text-primary")} />
+                {isSyncing ? "Syncing..." : "Refresh List"}
+              </Button>
+              {location && onContinueNext && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={onContinueNext}
+                  className="text-xs font-bold h-8 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 gap-1"
+                >
+                  <span>Next: Magic QR</span>
+                  <ArrowRight className="size-3.5" />
+                </Button>
+              )}
+            </div>
+          </CardHeader>
+
+          <CardContent className="p-5 sm:p-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {allLocations.map((loc) => {
+                const isActive = location?.id === loc.id || loc.metadata?.is_active === true;
+                const isPicking = selectingLocId === loc.id;
+                return (
+                  <div
+                    key={loc.id}
+                    onClick={() => {
+                      if (!isActive && !isPicking) {
+                        void handleSelectInlineProfile(loc);
+                      }
+                    }}
+                    className={cn(
+                      "relative flex flex-col justify-between gap-3 p-4 rounded-2xl border transition-all",
+                      isActive
+                        ? "border-emerald-500 bg-emerald-500/[0.06] ring-1 ring-emerald-500/40 shadow-xs"
+                        : "border-border/80 bg-card/60 hover:border-amber-500/60 hover:bg-amber-500/[0.04] cursor-pointer"
+                    )}
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <h4 className="text-sm font-bold text-foreground leading-snug">
+                          {loc.location_name}
+                        </h4>
+                        {isActive ? (
+                          <Badge className="bg-emerald-500 text-white text-[10px] font-bold shrink-0 gap-1">
+                            <CheckCircle2 className="size-3" /> Active
+                          </Badge>
+                        ) : (
+                          <Badge variant="outline" className="text-[10px] shrink-0 text-muted-foreground">
+                            Available
+                          </Badge>
+                        )}
+                      </div>
+
+                      {loc.address && (
+                        <p className="text-[11px] text-muted-foreground flex items-start gap-1.5">
+                          <MapPin className="size-3.5 text-amber-500 shrink-0 mt-0.5" />
+                          <span className="line-clamp-2">{loc.address}</span>
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        {loc.primary_category && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-muted/70 px-2 py-0.5 text-[10px] font-medium text-foreground">
+                            <Tag className="size-2.5 text-primary" />
+                            {loc.primary_category}
+                          </span>
+                        )}
+                        {loc.phone && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-muted/50 px-2 py-0.5 text-[10px] text-muted-foreground">
+                            <Phone className="size-2.5" />
+                            {loc.phone}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-2 border-t border-border/50">
+                      <span className="font-mono text-[10px] text-muted-foreground truncate max-w-[180px]">
+                        {loc.location_id}
+                      </span>
+                      {isActive ? (
+                        <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                          Connected to Workspace
+                        </span>
+                      ) : (
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={isPicking}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleSelectInlineProfile(loc);
+                          }}
+                          className="h-7 px-3 rounded-lg text-[11px] font-bold bg-amber-500 hover:bg-amber-600 text-slate-950"
+                        >
+                          {isPicking ? "Connecting..." : "Connect This Business"}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
       )}
 
       {/* Action Banner if multiple profiles connected but none selected */}
@@ -526,6 +706,7 @@ export function GbpConnect() {
           setAddress(newLoc.address || "");
           setWebsite(newLoc.website || "");
           loadConfig();
+          onProfileChanged?.();
         }}
       />
     </div>
