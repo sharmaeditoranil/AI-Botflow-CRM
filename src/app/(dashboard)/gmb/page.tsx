@@ -30,6 +30,21 @@ export default function GmbPage() {
   const [activeLocation, setActiveLocation] = useState<any>(null);
   const [totalLocations, setTotalLocations] = useState<number>(0);
   const [isSelectModalOpen, setIsSelectModalOpen] = useState<boolean>(false);
+  const [oauthErrorBanner, setOauthErrorBanner] = useState<string | null>(null);
+  const [isReconnecting, setIsReconnecting] = useState<boolean>(false);
+
+  const handleQuickReconnect = async () => {
+    try {
+      setIsReconnecting(true);
+      const res = await fetch("/api/google/oauth/url");
+      const data = await res.json();
+      if (data.configured && data.url) {
+        window.location.href = data.url;
+      }
+    } finally {
+      setIsReconnecting(false);
+    }
+  };
 
   const fetchStorefront = async () => {
     try {
@@ -66,7 +81,16 @@ export default function GmbPage() {
     // Check url search params on mount
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
-      if (params.get("select_profile") === "true") {
+      const urlErr = params.get("error");
+      if (urlErr === "missing_business_scope") {
+        setOauthErrorBanner(
+          "Google Business Profile permission was not ticked during sign-in. Please click Reconnect Google and check the 'See, edit, create, and delete your Google business listings' box."
+        );
+        window.history.replaceState({}, "", window.location.pathname);
+      } else if (urlErr) {
+        setOauthErrorBanner(`Google connection error: ${urlErr.replace(/_/g, " ")}. Please try reconnecting.`);
+        window.history.replaceState({}, "", window.location.pathname);
+      } else if (params.get("select_profile") === "true") {
         setIsSelectModalOpen(true);
         // Clean URL parameter without page reload
         window.history.replaceState({}, "", window.location.pathname);
@@ -181,6 +205,27 @@ export default function GmbPage() {
           </Button>
         </div>
       </div>
+
+      {/* OAuth Error / Missing Scope Banner */}
+      {oauthErrorBanner && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-foreground animate-in fade-in">
+          <div className="flex items-start sm:items-center gap-3">
+            <AlertCircle className="size-5 text-rose-500 shrink-0 mt-0.5 sm:mt-0" />
+            <div>
+              <p className="text-xs font-bold text-rose-500">Google Business Connection Needs Attention</p>
+              <p className="text-xs text-muted-foreground mt-0.5">{oauthErrorBanner}</p>
+            </div>
+          </div>
+          <Button
+            size="sm"
+            onClick={handleQuickReconnect}
+            disabled={isReconnecting}
+            className="text-xs font-bold rounded-xl h-8 px-4 bg-rose-500 hover:bg-rose-600 text-white shrink-0 shadow-xs"
+          >
+            {isReconnecting ? "Redirecting..." : "Reconnect Google"}
+          </Button>
+        </div>
+      )}
 
       {/* Action Required Banner if multiple profiles connected but none actively chosen */}
       {isGoogleConnected && !activeLocation && (

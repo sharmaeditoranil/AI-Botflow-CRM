@@ -3,10 +3,10 @@ import { createClient } from "@/lib/supabase/server";
 import { getAdminSupabase } from "@/lib/auth/super-admin";
 import {
   getGooglePlatformCredentials,
-  refreshGoogleAccessToken,
-  fetchGoogleBusinessAccounts,
+  refreshGoogleAccessTokenDetailed,
+  fetchGoogleBusinessAccountsWithStatus,
   fetchGoogleBusinessLocations,
-  fetchGoogleBusinessReviews,
+  fetchGoogleBusinessReviewsWithStatus,
 } from "@/lib/google/gbp-api";
 
 export async function POST() {
@@ -42,7 +42,12 @@ export async function POST() {
 
     if (accErr || !gAccount) {
       return NextResponse.json(
-        { error: "No Google account connected. Please connect with Google first." },
+        {
+          success: false,
+          needsReconnect: true,
+          errorReason: "NOT_CONNECTED",
+          error: "No Google account connected. Please connect with Google first.",
+        },
         { status: 400 }
       );
     }
@@ -50,14 +55,30 @@ export async function POST() {
     // 2. Check if access token needs refreshing
     let accessToken = gAccount.access_token;
     const expiresAt = gAccount.token_expires_at ? new Date(gAccount.token_expires_at).getTime() : 0;
-    const isExpired = Date.now() > expiresAt - 60000; // 1 min buffer
+    const isExpired = !expiresAt || Date.now() > expiresAt - 60000; // 1 min buffer
 
-    if (isExpired && gAccount.refresh_token) {
+    if (isExpired) {
+      if (!gAccount.refresh_token) {
+        return NextResponse.json({
+          success: false,
+          needsReconnect: true,
+          errorReason: "TOKEN_EXPIRED",
+          error:
+            "Your Google Business connection has expired. Please click 'Reconnect Google' to refresh access.",
+        });
+      }
+
       const credentials = await getGooglePlatformCredentials();
-      const refreshed = await refreshGoogleAccessToken(gAccount.refresh_token, credentials);
-      if (refreshed) {
+      const refreshed = await refreshGoogleAccessTokenDetailed(
+        gAccount.refresh_token,
+        credentials
+      );
+
+      if (refreshed.ok && refreshed.accessToken) {
         accessToken = refreshed.accessToken;
-        const newExpiry = new Date(Date.now() + refreshed.expiresIn * 1000).toISOString();
+        const newExpiry = new Date(
+          Date.now() + (refreshed.expiresIn || 3600) * 1000
+        ).toISOString();
         await adminDb
           .from("google_business_accounts")
           .update({
@@ -66,30 +87,88 @@ export async function POST() {
             updated_at: new Date().toISOString(),
           })
           .eq("id", gAccount.id);
+      } else {
+        return NextResponse.json({
+          success: false,
+          needsReconnect: true,
+          errorReason: "TOKEN_EXPIRED",
+          error:
+            refreshed.error ||
+            "Your Google Business connection expired or was revoked. Please click 'Reconnect Google' to re-authorize.",
+        });
       }
     }
 
     if (!accessToken) {
       return NextResponse.json(
-        { error: "Access token unavailable. Please reconnect Google account." },
+        {
+          success: false,
+          needsReconnect: true,
+          errorReason: "TOKEN_EXPIRED",
+          error: "Access token unavailable. Please reconnect your Google account.",
+        },
         { status: 400 }
       );
     }
 
-    // 3. Query Google Business API
-    const gAccounts = await fetchGoogleBusinessAccounts(accessToken);
+    // 3. Query Google Business Account Management API with accurate error diagnostics
+    const accountsResult = await fetchGoogleBusinessAccountsWithStatus(accessToken);
 
+    if (!accountsResult.ok) {
+      if (accountsResult.errorCode === "TOKEN_EXPIRED") {
+        return NextResponse.json({
+          success: false,
+          needsReconnect: true,
+          errorReason: "TOKEN_EXPIRED",
+          error: accountsResult.errorMessage,
+        });
+      }
+
+      if (accountsResult.errorCode === "MISSING_SCOPE") {
+        return NextResponse.json({
+          success: false,
+          needsReconnect: true,
+          errorReason: "MISSING_SCOPE",
+          error: accountsResult.errorMessage,
+        });
+      }
+
+      if (
+        accountsResult.errorCode === "QUOTA_ZERO" ||
+        accountsResult.errorCode === "API_NOT_ENABLED"
+      ) {
+        return NextResponse.json({
+          success: false,
+          pendingApproval: true,
+          errorReason: accountsResult.errorCode,
+          message:
+            accountsResult.errorMessage ||
+            "Google Business Profile API access is currently limited or pending approval in Google Cloud.",
+        });
+      }
+
+      return NextResponse.json({
+        success: false,
+        errorReason: accountsResult.errorCode || "UNKNOWN",
+        error:
+          accountsResult.errorMessage ||
+          "Could not fetch Google Business accounts from Google API.",
+      });
+    }
+
+    const gAccounts = accountsResult.accounts;
     if (!gAccounts || gAccounts.length === 0) {
       return NextResponse.json({
         success: false,
-        pendingApproval: true,
-        message:
-          "Google Business Profile API access application is currently pending with Google. Once Google grants approval for your project, this sync will automatically import all 3 profiles and customer reviews.",
+        errorReason: "NO_PROFILES",
+        error:
+          `No Google Business Profiles were found under ${gAccount.email || "this Google account"}. Make sure you connected the Gmail account that owns or manages your Google Business Profile.`,
       });
     }
 
     let syncedLocationsCount = 0;
     let syncedReviewsCount = 0;
+    let reviewsWarning: string | null = null;
 
     for (const gAcc of gAccounts) {
       const locations = await fetchGoogleBusinessLocations(accessToken, gAcc.name);
@@ -103,27 +182,47 @@ export async function POST() {
             .eq("account_id", profile.account_id)
             .eq("location_id", loc.name || "")
             .maybeSingle();
+
           const services = (loc.serviceItems || [])
-            .map((it: any) => it?.freeFormServiceItem?.label?.displayName || it?.structuredServiceItem?.description || "")
+            .map(
+              (it: any) =>
+                it?.freeFormServiceItem?.label?.displayName ||
+                it?.structuredServiceItem?.description ||
+                ""
+            )
             .filter(Boolean);
           const additionalCategories = (loc.categories?.additionalCategories || [])
             .map((c: any) => c?.displayName)
             .filter(Boolean);
+
+          const addrLines = loc.storefrontAddress?.addressLines || [];
+          const locality = loc.storefrontAddress?.locality || "";
+          const adminArea = loc.storefrontAddress?.administrativeArea || "";
+          const postalCode = loc.storefrontAddress?.postalCode || "";
+          const fullAddress = [...addrLines, locality, adminArea, postalCode]
+            .filter(Boolean)
+            .join(", ");
+
           const locPayload = {
             account_id: profile.account_id,
             google_account_id: gAccount.id,
             location_id: loc.name || `loc_${Date.now()}`,
             location_name: loc.title || "Business Location",
-            address: loc.storefrontAddress?.addressLines?.join(", ") || "",
+            address: fullAddress || addrLines.join(", ") || "",
             phone: loc.phoneNumbers?.primaryPhone || "",
             website: loc.websiteUri || "",
             primary_category: loc.categories?.primaryCategory?.displayName || "",
             metadata: {
               ...((prevLoc?.metadata as Record<string, unknown>) || {}),
               ...(loc.metadata || {}),
+              google_account_name: gAcc.name,
               ...(services.length ? { services } : {}),
-              ...(additionalCategories.length ? { additional_categories: additionalCategories } : {}),
-              ...(loc.profile?.description ? { description: String(loc.profile.description).slice(0, 750) } : {}),
+              ...(additionalCategories.length
+                ? { additional_categories: additionalCategories }
+                : {}),
+              ...(loc.profile?.description
+                ? { description: String(loc.profile.description).slice(0, 750) }
+                : {}),
             },
             status: "active",
             is_verified: true,
@@ -138,14 +237,21 @@ export async function POST() {
 
           syncedLocationsCount++;
 
-          // Fetch reviews for this location
+          // Fetch paginated reviews for this location
           if (loc.name) {
             const parentName = loc.name.startsWith("accounts/")
               ? loc.name
               : `${gAcc.name}/${loc.name}`;
-            const reviews = await fetchGoogleBusinessReviews(accessToken, parentName, gAcc.name);
-            if (reviews && reviews.length > 0) {
-              for (const rev of reviews) {
+            const reviewsRes = await fetchGoogleBusinessReviewsWithStatus(
+              accessToken,
+              parentName,
+              gAcc.name
+            );
+            if (!reviewsRes.ok && !reviewsWarning && reviewsRes.errorMessage) {
+              reviewsWarning = reviewsRes.errorMessage;
+            }
+            if (reviewsRes.reviews.length > 0) {
+              for (const rev of reviewsRes.reviews) {
                 const starMap: Record<string, number> = {
                   FIVE: 5,
                   FOUR: 4,
@@ -154,6 +260,12 @@ export async function POST() {
                   ONE: 1,
                 };
                 const ratingNum = starMap[rev.starRating] || 5;
+                const cleanReviewId =
+                  rev.reviewId ||
+                  (typeof rev.name === "string" && rev.name.includes("/reviews/")
+                    ? rev.name.split("/reviews/").pop()
+                    : null) ||
+                  `rev_${Date.now()}`;
 
                 await adminDb
                   .from("google_business_reviews")
@@ -161,7 +273,7 @@ export async function POST() {
                     {
                       account_id: profile.account_id,
                       location_id: savedLoc?.id || null,
-                      google_review_id: rev.reviewId || `rev_${Date.now()}`,
+                      google_review_id: cleanReviewId,
                       reviewer_name: rev.reviewer?.displayName || "Google User",
                       reviewer_photo_url: rev.reviewer?.profilePhotoUrl || null,
                       star_rating: ratingNum,
@@ -169,7 +281,8 @@ export async function POST() {
                       reply_text: rev.reviewReply?.comment || null,
                       reply_timestamp: rev.reviewReply?.updateTime || null,
                       is_replied: !!rev.reviewReply?.comment,
-                      sentiment: ratingNum >= 4 ? "positive" : ratingNum === 3 ? "neutral" : "negative",
+                      sentiment:
+                        ratingNum >= 4 ? "positive" : ratingNum === 3 ? "neutral" : "negative",
                       review_timestamp: rev.createTime || new Date().toISOString(),
                       updated_at: new Date().toISOString(),
                     },
@@ -188,7 +301,10 @@ export async function POST() {
       pendingApproval: false,
       locationsSynced: syncedLocationsCount,
       reviewsSynced: syncedReviewsCount,
-      message: `Successfully synced ${syncedLocationsCount} profiles and ${syncedReviewsCount} reviews from Google!`,
+      reviewsWarning,
+      message: reviewsWarning
+        ? `Synced ${syncedLocationsCount} profile(s), but reviews returned a warning: ${reviewsWarning}`
+        : `Successfully synced ${syncedLocationsCount} profile(s) and ${syncedReviewsCount} review(s) from Google!`,
     });
   } catch (err: any) {
     console.error("[GMB Sync API] error:", err);

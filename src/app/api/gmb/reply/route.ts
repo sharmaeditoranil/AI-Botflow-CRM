@@ -3,7 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { getAdminSupabase } from "@/lib/auth/super-admin";
 import {
   getGooglePlatformCredentials,
-  refreshGoogleAccessToken,
+  refreshGoogleAccessTokenDetailed,
+  resolveGoogleParentLocationName,
   postReviewReplyToGoogle,
 } from "@/lib/google/gbp-api";
 
@@ -72,40 +73,111 @@ export async function POST(req: NextRequest) {
 
     let postedToGoogle = false;
     let googleError: string | null = null;
-    const resolvedLocId = locationId || existingReview?.location_id;
+    let needsReconnect = false;
+    const resolvedLocRef = locationId || existingReview?.location_id || null;
     const resolvedReviewId = existingReview?.google_review_id || googleReviewId || reviewId;
+    const isManualReview =
+      !resolvedReviewId ||
+      resolvedReviewId.startsWith("manual_") ||
+      resolvedReviewId.startsWith("gmb_rev_");
 
-    if (googleAccount?.access_token) {
-      let accessToken = googleAccount.access_token;
-      const isExpired =
-        googleAccount.token_expires_at &&
-        new Date(googleAccount.token_expires_at).getTime() < Date.now() + 60000;
+    if (!isManualReview) {
+      if (!googleAccount?.access_token) {
+        needsReconnect = true;
+        googleError = "No Google account connected. Connect Google to publish replies live on Google Maps.";
+      } else {
+        let accessToken: string | null = googleAccount.access_token;
+        const expiresAt = googleAccount.token_expires_at
+          ? new Date(googleAccount.token_expires_at).getTime()
+          : 0;
+        const isExpired = !expiresAt || Date.now() > expiresAt - 60000;
 
-      if (isExpired && googleAccount.refresh_token) {
-        const credentials = await getGooglePlatformCredentials();
-        const refreshed = await refreshGoogleAccessToken(googleAccount.refresh_token, credentials);
-        if (refreshed) {
-          accessToken = refreshed.accessToken;
-          const newExpiresAt = new Date(Date.now() + refreshed.expiresIn * 1000).toISOString();
-          await adminDb
-            .from("google_business_accounts")
-            .update({
-              access_token: accessToken,
-              token_expires_at: newExpiresAt,
-              updated_at: new Date().toISOString(),
-            })
-            .eq("id", googleAccount.id);
+        if (isExpired) {
+          if (!googleAccount.refresh_token) {
+            accessToken = null;
+            needsReconnect = true;
+            googleError = "Google connection expired. Click Reconnect Google to publish replies live.";
+          } else {
+            const credentials = await getGooglePlatformCredentials();
+            const refreshed = await refreshGoogleAccessTokenDetailed(
+              googleAccount.refresh_token,
+              credentials
+            );
+            if (refreshed.ok && refreshed.accessToken) {
+              accessToken = refreshed.accessToken;
+              const newExpiresAt = new Date(
+                Date.now() + (refreshed.expiresIn || 3600) * 1000
+              ).toISOString();
+              await adminDb
+                .from("google_business_accounts")
+                .update({
+                  access_token: accessToken,
+                  token_expires_at: newExpiresAt,
+                  updated_at: new Date().toISOString(),
+                })
+                .eq("id", googleAccount.id);
+            } else {
+              accessToken = null;
+              needsReconnect = true;
+              googleError =
+                refreshed.error ||
+                "Google connection expired. Click Reconnect Google to publish replies live.";
+            }
+          }
         }
-      }
 
-      // Try posting to Google API if location is valid
-      if (resolvedLocId && resolvedReviewId && !resolvedReviewId.startsWith("manual_") && !resolvedReviewId.startsWith("gmb_rev_")) {
-        const gRes = await postReviewReplyToGoogle(accessToken, resolvedLocId, resolvedReviewId, replyText.trim());
-        if (gRes.success) {
-          postedToGoogle = true;
-        } else {
-          googleError = gRes.error || "Google GBP API write error";
-          console.warn("[GMB Reply API] Google API response notice:", gRes.error);
+        if (accessToken) {
+          // Resolve the Supabase location row (review.location_id is a Supabase UUID,
+          // NOT the Google `accounts/{acc}/locations/{loc}` resource name!).
+          let dbLocation: { id: string; location_id: string; metadata?: Record<string, any> | null } | null = null;
+          if (resolvedLocRef) {
+            const isLocUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+              resolvedLocRef
+            );
+            const { data: locRow } = await adminDb
+              .from("google_business_locations")
+              .select("id, location_id, metadata")
+              .eq("account_id", profile.account_id)
+              .eq(isLocUuid ? "id" : "location_id", resolvedLocRef)
+              .maybeSingle();
+            dbLocation = locRow;
+          }
+
+          // Fallback to active Google-synced location for this account
+          if (!dbLocation) {
+            const { data: allLocs } = await adminDb
+              .from("google_business_locations")
+              .select("id, location_id, metadata")
+              .eq("account_id", profile.account_id);
+            dbLocation =
+              allLocs?.find((l) => (l.metadata as any)?.is_active && l.location_id?.includes("locations/")) ||
+              allLocs?.find((l) => l.location_id?.includes("locations/")) ||
+              null;
+          }
+
+          const parentRes = await resolveGoogleParentLocationName(accessToken, dbLocation, adminDb);
+          if (!parentRes.parentName) {
+            googleError = parentRes.errorMessage || "Could not resolve Google Business location path.";
+            if (parentRes.errorCode === "TOKEN_EXPIRED" || parentRes.errorCode === "MISSING_SCOPE") {
+              needsReconnect = true;
+            }
+          } else {
+            const gRes = await postReviewReplyToGoogle(
+              accessToken,
+              parentRes.parentName,
+              resolvedReviewId,
+              replyText.trim()
+            );
+            if (gRes.success) {
+              postedToGoogle = true;
+            } else {
+              googleError = gRes.error || "Google GBP API write error";
+              if (gRes.errorCode === "TOKEN_EXPIRED" || gRes.errorCode === "MISSING_SCOPE") {
+                needsReconnect = true;
+              }
+              console.warn("[GMB Reply API] Google API response notice:", gRes.error);
+            }
+          }
         }
       }
     }
@@ -134,12 +206,17 @@ export async function POST(req: NextRequest) {
 
     if (saveErr) {
       console.error("[GMB Reply API] Database save error:", saveErr);
-      return NextResponse.json({ error: "Failed to save reply in database: " + saveErr.message }, { status: 500 });
+      return NextResponse.json(
+        { error: "Failed to save reply in database: " + saveErr.message },
+        { status: 500 }
+      );
     }
 
     return NextResponse.json({
       success: true,
       postedToGoogle,
+      isManualReview,
+      needsReconnect,
       googleError,
       review: updatedData || existingReview,
       replyText: replyText.trim(),

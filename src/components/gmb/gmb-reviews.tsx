@@ -49,6 +49,8 @@ export function GmbReviews() {
   const [activeLocationId, setActiveLocationId] = useState<string | null>(null);
   const [activeLocationWebsite, setActiveLocationWebsite] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [reconnectNotice, setReconnectNotice] = useState<string | null>(null);
+  const [isReconnecting, setIsReconnecting] = useState(false);
   const [selectedRatingFilter, setSelectedRatingFilter] = useState<number | "all">("all");
   const [selectedStatusFilter, setSelectedStatusFilter] = useState<"all" | "unreplied" | "replied">("all");
   const [generatingId, setGeneratingId] = useState<string | null>(null);
@@ -104,17 +106,47 @@ export function GmbReviews() {
     loadData();
   }, [loadData]);
 
+  const handleReconnectGoogle = async () => {
+    try {
+      setIsReconnecting(true);
+      const res = await fetch("/api/google/oauth/url");
+      const data = await res.json();
+      if (data.configured && data.url) {
+        window.location.href = data.url;
+      } else {
+        toast.error(data.error || "Google OAuth is not configured.");
+      }
+    } catch (err: any) {
+      toast.error(err.message || "Failed to start Google reconnect.");
+    } finally {
+      setIsReconnecting(false);
+    }
+  };
+
   const handleSyncReviews = async () => {
     try {
       setIsSyncing(true);
+      setReconnectNotice(null);
       const res = await fetch("/api/gmb/sync", { method: "POST" });
       const data = await res.json();
-      if (data.pendingApproval) {
-        toast.info(data.message || "Google Business API application is under Google review.", {
+      if (data.needsReconnect) {
+        const msg =
+          data.error ||
+          "Google connection expired or missing permissions. Please click Reconnect Google.";
+        setReconnectNotice(msg);
+        toast.error(msg, { duration: 7000 });
+      } else if (data.pendingApproval) {
+        toast.info(data.message || "Google Business API quota/approval notice.", {
           duration: 6000,
         });
       } else if (data.success) {
-        toast.success(data.message || "Synced reviews from Google!");
+        if (data.reviewsWarning) {
+          toast.warning(data.message || "Synced profiles, with review warning.", {
+            duration: 6000,
+          });
+        } else {
+          toast.success(data.message || "Synced reviews from Google!");
+        }
         await loadData();
       } else {
         toast.error(data.error || "Failed to sync reviews.");
@@ -190,7 +222,20 @@ export function GmbReviews() {
           )
         );
         if (data.postedToGoogle) {
+          setReconnectNotice(null);
           toast.success("Reply published live on Google Maps via Google API!");
+        } else if (data.needsReconnect) {
+          const msg =
+            data.googleError ||
+            "Reply saved in CRM, but Google connection expired. Reconnect Google to publish live.";
+          setReconnectNotice(msg);
+          toast.warning(`Saved in CRM only: ${msg}`, { duration: 7000 });
+        } else if (data.isManualReview) {
+          toast.success("Reply saved in CRM! (Manual review — copy & paste it on Google Maps.)");
+        } else if (data.googleError) {
+          toast.warning(`Reply saved in CRM, but Google API returned: ${data.googleError}`, {
+            duration: 7000,
+          });
         } else {
           toast.success("Reply saved in CRM! You can also paste it on Google Maps.");
         }
@@ -263,6 +308,25 @@ export function GmbReviews() {
 
   return (
     <div className="space-y-4">
+      {reconnectNotice && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-foreground animate-in fade-in">
+          <div className="space-y-0.5">
+            <p className="text-xs font-bold text-rose-500">
+              Google Business Reconnect Required
+            </p>
+            <p className="text-xs text-muted-foreground">{reconnectNotice}</p>
+          </div>
+          <Button
+            size="sm"
+            onClick={handleReconnectGoogle}
+            disabled={isReconnecting}
+            className="text-xs font-bold rounded-xl h-8 px-4 bg-rose-500 hover:bg-rose-600 text-white shrink-0 shadow-xs"
+          >
+            {isReconnecting ? "Redirecting..." : "Reconnect Google"}
+          </Button>
+        </div>
+      )}
+
       {/* Unified Clean Action Bar: Filters + Sync + Add + AI Settings */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 bg-card/80 p-3 sm:p-4 rounded-2xl border border-border/80 shadow-xs backdrop-blur-sm">
         {/* Left: Star & Status Filter Chips */}

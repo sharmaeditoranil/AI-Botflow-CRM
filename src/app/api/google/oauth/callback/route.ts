@@ -92,7 +92,22 @@ export async function GET(req: NextRequest) {
     }
 
     const tokenData = await tokenRes.json();
-    const { access_token, refresh_token, expires_in } = tokenData;
+    const { access_token, refresh_token, expires_in, scope: grantedScope } = tokenData;
+
+    // Google's granular OAuth consent screen allows users to uncheck individual
+    // permissions. Verify `business.manage` was actually granted before saving.
+    if (
+      typeof grantedScope === "string" &&
+      !grantedScope.includes("business.manage")
+    ) {
+      console.warn(
+        "[Google OAuth Callback] User completed OAuth without business.manage scope:",
+        grantedScope
+      );
+      return NextResponse.redirect(
+        `${computedOrigin}/gmb?error=missing_business_scope`
+      );
+    }
 
     // Fetch Google User Profile info
     let googleEmail = "";
@@ -113,13 +128,21 @@ export async function GET(req: NextRequest) {
     const supabase = getAdminSupabase();
     const tokenExpiresAt = new Date(Date.now() + (expires_in || 3600) * 1000).toISOString();
 
+    // Preserve any existing refresh_token if Google omits it on re-consent.
+    const { data: existingAcc } = await supabase
+      .from("google_business_accounts")
+      .select("id, refresh_token")
+      .eq("account_id", accountId)
+      .eq("google_user_id", googleUserId || "google_user")
+      .maybeSingle();
+
     // 1. Save or update Google Business Account
     const accountPayload = {
       account_id: accountId,
       google_user_id: googleUserId || "google_user",
       email: googleEmail,
       access_token,
-      refresh_token: refresh_token || null,
+      refresh_token: refresh_token || existingAcc?.refresh_token || null,
       token_expires_at: tokenExpiresAt,
       updated_at: new Date().toISOString(),
     };
@@ -170,6 +193,10 @@ export async function GET(req: NextRequest) {
 
               const wasActive = existingActiveLocId ? existingActiveLocId === locId : false;
 
+              const prevLocMeta =
+                (existingLocs?.find((l) => l.location_id === locId)?.metadata as Record<string, unknown>) ||
+                {};
+
               const locPayload = {
                 account_id: accountId,
                 google_account_id: savedAccount?.id || null,
@@ -180,7 +207,9 @@ export async function GET(req: NextRequest) {
                 website: loc.websiteUri || "",
                 primary_category: loc.categories?.primaryCategory?.displayName || "",
                 metadata: {
+                  ...prevLocMeta,
                   ...(loc.metadata || {}),
+                  google_account_name: gAcc.name,
                   storeCode: loc.storeCode || null,
                   locality,
                   adminArea,

@@ -46,6 +46,7 @@ export function GbpConnect() {
   const [googleAppConfigured, setGoogleAppConfigured] = useState(true);
   const [totalLocationsCount, setTotalLocationsCount] = useState<number>(0);
   const [isSelectModalOpen, setIsSelectModalOpen] = useState(false);
+  const [reconnectNotice, setReconnectNotice] = useState<string | null>(null);
 
   // Single dedicated location for this account
   const [location, setLocation] = useState<GmbLocation | null>(null);
@@ -175,14 +176,27 @@ export function GbpConnect() {
   const handleSyncWithGoogle = async () => {
     try {
       setIsSyncing(true);
+      setReconnectNotice(null);
       const res = await fetch("/api/gmb/sync", { method: "POST" });
       const data = await res.json();
-      if (data.pendingApproval) {
-        toast.info(data.message || "Google Business API is currently pending with Google.", {
+      if (data.needsReconnect) {
+        const msg =
+          data.error ||
+          "Google connection expired or missing permissions. Please click Reconnect Google.";
+        setReconnectNotice(msg);
+        toast.error(msg, { duration: 7000 });
+      } else if (data.pendingApproval) {
+        toast.info(data.message || "Google Business API access is currently limited by Google.", {
           duration: 6000,
         });
       } else if (data.success) {
-        toast.success(data.message || "Profile and reviews synchronized from Google!");
+        if (data.reviewsWarning) {
+          toast.warning(data.message || "Profiles synced, but reviews had a warning.", {
+            duration: 6000,
+          });
+        } else {
+          toast.success(data.message || "Profile and reviews synchronized from Google!");
+        }
         await loadConfig();
       } else {
         toast.error(data.error || "Failed to sync with Google");
@@ -257,6 +271,16 @@ export function GbpConnect() {
                 </Button>
                 <Button
                   size="sm"
+                  variant="outline"
+                  onClick={handleConnectGoogle}
+                  disabled={isConnecting}
+                  className="text-xs font-semibold h-9 rounded-xl border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20"
+                >
+                  <ShieldCheck className="size-3.5 mr-1.5" />
+                  {isConnecting ? "Redirecting..." : "Reconnect Google"}
+                </Button>
+                <Button
+                  size="sm"
                   variant="ghost"
                   onClick={handleDisconnect}
                   className="text-xs font-medium text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 h-9 rounded-xl"
@@ -291,6 +315,28 @@ export function GbpConnect() {
           </div>
         )}
       </div>
+
+      {/* Reconnect Required Banner when token expired or scope missing */}
+      {reconnectNotice && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 sm:p-5 rounded-3xl bg-rose-500/10 border border-rose-500/30 text-foreground animate-in fade-in">
+          <div className="flex items-start sm:items-center gap-3">
+            <AlertCircle className="size-5 text-rose-500 shrink-0 mt-0.5 sm:mt-0" />
+            <div>
+              <p className="text-xs font-bold text-rose-500">Reconnect Required to Sync Reviews & Post Live Replies</p>
+              <p className="text-xs text-muted-foreground mt-0.5">{reconnectNotice}</p>
+            </div>
+          </div>
+          <Button
+            size="sm"
+            onClick={handleConnectGoogle}
+            disabled={isConnecting}
+            className="text-xs font-bold rounded-xl h-9 px-5 bg-rose-500 hover:bg-rose-600 text-white shrink-0 shadow-sm"
+          >
+            <ShieldCheck className="size-3.5 mr-1.5" />
+            {isConnecting ? "Redirecting..." : "Reconnect Google"}
+          </Button>
+        </div>
+      )}
 
       {/* Action Banner if multiple profiles connected but none selected */}
       {isConnected && !location && (

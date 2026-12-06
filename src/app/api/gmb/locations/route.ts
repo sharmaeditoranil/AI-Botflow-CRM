@@ -96,6 +96,9 @@ export async function GET(req: NextRequest) {
                       .filter(Boolean)
                       .join(", ");
 
+                    const prevMeta =
+                      (currentLocs?.find((l) => l.location_id === locId)?.metadata as Record<string, unknown>) ||
+                      {};
                     const wasActive = activeLocId ? activeLocId === locId : false;
 
                     await adminDb
@@ -112,7 +115,9 @@ export async function GET(req: NextRequest) {
                           website: loc.websiteUri || "",
                           primary_category: loc.categories?.primaryCategory?.displayName || "",
                           metadata: {
+                            ...prevMeta,
                             ...(loc.metadata || {}),
+                            google_account_name: gAcc.name,
                             storeCode: loc.storeCode || null,
                             locality,
                             adminArea,
