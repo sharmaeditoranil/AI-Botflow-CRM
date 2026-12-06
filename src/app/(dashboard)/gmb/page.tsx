@@ -109,39 +109,45 @@ export default function GmbPage() {
   const tabs = [
     {
       id: "connect" as GmbTab,
-      label: "1. Connect Profile",
+      step: "1",
+      label: "Connect Profile",
       icon: Store,
-      badge: isGoogleConnected ? "Connected" : "Setup",
+      badge: isGoogleConnected ? "Linked" : "Setup",
+    },
+    {
+      id: "position-map" as GmbTab,
+      step: "2",
+      label: "Position Map",
+      icon: Radar,
+      badge: "Live Rank",
     },
     {
       id: "magic-qr" as GmbTab,
-      label: "2. Magic QR",
+      step: "3",
+      label: "Magic QR",
       icon: QrCode,
       badge: "5★ Funnel",
     },
     {
       id: "reviews" as GmbTab,
-      label: "3. Reviews",
+      step: "4",
+      label: "Reviews",
       icon: MessageSquare,
       badge: "AI Replies",
     },
     {
       id: "posts" as GmbTab,
-      label: "4. AI Posts",
+      step: "5",
+      label: "AI Posts",
       icon: Sparkles,
       badge: "Generator",
     },
     {
       id: "scheduling" as GmbTab,
-      label: "5. Scheduling",
+      step: "6",
+      label: "Scheduling",
       icon: Calendar,
       badge: "Auto-Queue",
-    },
-    {
-      id: "position-map" as GmbTab,
-      label: "6. Position Map",
-      icon: Radar,
-      badge: "Live Rank",
     },
   ];
 
@@ -259,8 +265,8 @@ export default function GmbPage() {
         </div>
       )}
 
-      {/* Clean Feature Tabs Navigation: Reviews | AI Posts | Scheduling | Magic QR | Business Profile */}
-      <div className="flex items-center gap-1.5 p-1.5 bg-muted/40 rounded-2xl border border-border/80 overflow-x-auto [scrollbar-width:none]">
+      {/* Clean 6-Column Aligned Feature Tabs: Connect → Position Map → Magic QR → Reviews → AI Posts → Scheduling */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5 p-1.5 bg-muted/40 rounded-2xl border border-border/80">
         {tabs.map((tab) => {
           const isActive = activeTab === tab.id;
           return (
@@ -269,26 +275,24 @@ export default function GmbPage() {
               type="button"
               onClick={() => setActiveTab(tab.id)}
               className={cn(
-                "flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap",
+                "flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl text-xs font-bold transition-all min-w-0",
                 isActive
-                  ? "bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20 scale-[1.01]"
-                  : "text-muted-foreground hover:text-foreground hover:bg-card/70"
+                  ? "bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20"
+                  : "text-muted-foreground hover:text-foreground hover:bg-card/80"
               )}
             >
-              <tab.icon className={cn("size-3.5", isActive ? "text-slate-950" : "text-muted-foreground")} />
-              <span>{tab.label}</span>
-              {tab.badge && (
-                <span
-                  className={cn(
-                    "px-2 py-0.5 rounded-full text-[10px] font-extrabold tracking-wide",
-                    isActive
-                      ? "bg-slate-950/20 text-slate-950"
-                      : "bg-muted text-muted-foreground border border-border/60"
-                  )}
-                >
-                  {tab.badge}
-                </span>
-              )}
+              <span
+                className={cn(
+                  "flex size-5 shrink-0 items-center justify-center rounded-md text-[10px] font-black",
+                  isActive
+                    ? "bg-slate-950/15 text-slate-950"
+                    : "bg-muted text-muted-foreground border border-border/60"
+                )}
+              >
+                {tab.step}
+              </span>
+              <tab.icon className={cn("size-3.5 shrink-0", isActive ? "text-slate-950" : "text-muted-foreground")} />
+              <span className="truncate">{tab.label}</span>
             </button>
           );
         })}
@@ -299,14 +303,14 @@ export default function GmbPage() {
         {activeTab === "connect" && (
           <GbpConnect
             onProfileChanged={fetchStorefront}
-            onContinueNext={() => setActiveTab("magic-qr")}
+            onContinueNext={() => setActiveTab("position-map")}
           />
         )}
+        {activeTab === "position-map" && <GmbPositionMap />}
         {activeTab === "magic-qr" && <GmbMagicQr />}
         {activeTab === "reviews" && <GmbReviews />}
         {activeTab === "posts" && <GmbPostsScheduler initialTab="create" />}
         {activeTab === "scheduling" && <GmbPostsScheduler initialTab="scheduled" />}
-        {activeTab === "position-map" && <GmbPositionMap />}
       </div>
 
       {/* Select Business Profile Modal */}

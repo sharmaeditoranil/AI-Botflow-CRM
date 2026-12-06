@@ -246,109 +246,112 @@ export function GbpConnect({ onProfileChanged, onContinueNext }: GbpConnectProps
   };
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto">
-      {/* 1 Account = 1 GMB Profile Header Card */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-card via-card/95 to-primary/5 border border-border/70 p-6 sm:p-8 shadow-sm">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-4">
-            <div className="size-14 rounded-2xl bg-primary/10 border border-primary/20 text-primary flex items-center justify-center shrink-0 shadow-inner">
-              <Store className="size-7" />
+    <div className="space-y-5 w-full">
+      {/* 1 Account = 1 GMB Profile Header Card — Full-width balanced layout */}
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-card via-card/95 to-primary/5 border border-border/70 p-5 sm:p-6 shadow-sm space-y-5">
+        {/* Top Row: Store Icon + Full-Width Business Title & Status */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-start sm:items-center gap-4 min-w-0 flex-1">
+            <div className="size-13 rounded-2xl bg-primary/10 border border-primary/20 text-primary flex items-center justify-center shrink-0 shadow-inner">
+              <Store className="size-6" />
             </div>
-            <div>
+            <div className="min-w-0 flex-1 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-xl sm:text-2xl font-black tracking-tight text-foreground">
+                <h2 className="text-lg sm:text-xl font-black tracking-tight text-foreground leading-tight">
                   {storeName || "Your Google Business Profile"}
                 </h2>
                 {isConnected ? (
-                  <Badge variant="outline" className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 text-[10px] font-bold gap-1 py-0.5">
+                  <Badge variant="outline" className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 text-[10px] font-bold gap-1 py-0.5 shrink-0">
                     <CheckCircle2 className="size-3" /> Google Account Linked
                   </Badge>
                 ) : (
-                  <Badge variant="outline" className="bg-amber-500/10 text-amber-600 border-amber-500/30 text-[10px] font-bold">
+                  <Badge variant="outline" className="bg-amber-500/10 text-amber-600 border-amber-500/30 text-[10px] font-bold shrink-0">
                     Setup Profile
                   </Badge>
                 )}
-                <Badge variant="secondary" className="text-[10px] font-semibold">
+                <Badge variant="secondary" className="text-[10px] font-semibold shrink-0">
                   1 Account = 1 Dedicated Business
                 </Badge>
               </div>
-              <p className="text-xs text-muted-foreground mt-1 max-w-xl leading-relaxed">
-                Your entire CRM Suite (AI Review Replies, Magic QR Funnel, AI Posts & Smart Scheduling) is synchronized with this dedicated business storefront.
+              <p className="text-xs text-muted-foreground leading-relaxed max-w-2xl">
+                Your entire CRM Suite (Position Map, Magic QR Funnel, AI Review Replies, AI Posts &amp; Smart Scheduling) is synchronized with this dedicated business storefront.
               </p>
             </div>
           </div>
 
-          {/* Quick Actions */}
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {isConnected ? (
-              <>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setIsSelectModalOpen(true)}
-                  className="text-xs font-bold h-9 rounded-xl border-amber-500/40 bg-amber-500/10 text-amber-500 hover:bg-amber-500/20 hover:text-amber-400 gap-1.5 shadow-xs"
-                >
-                  <Layers className="size-3.5" />
-                  <span>Change Business Profile</span>
-                  {totalLocationsCount > 1 && (
-                    <Badge variant="secondary" className="ml-1 px-1.5 py-0 text-[10px] bg-background/80 text-foreground font-mono">
-                      {totalLocationsCount}
-                    </Badge>
-                  )}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={handleSyncWithGoogle}
-                  disabled={isSyncing}
-                  className="text-xs font-semibold h-9 rounded-xl border-border"
-                >
-                  <RefreshCw className={`size-3.5 mr-1.5 ${isSyncing ? "animate-spin text-primary" : ""}`} />
-                  {isSyncing ? "Syncing..." : "Sync from Google"}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={handleConnectGoogle}
-                  disabled={isConnecting}
-                  className="text-xs font-semibold h-9 rounded-xl border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20"
-                >
-                  <ShieldCheck className="size-3.5 mr-1.5" />
-                  {isConnecting ? "Redirecting..." : "Reconnect Google"}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={handleDisconnect}
-                  className="text-xs font-medium text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 h-9 rounded-xl"
-                >
-                  <LogOut className="size-3.5 mr-1" /> Disconnect
-                </Button>
-              </>
-            ) : (
-              <Button
-                size="sm"
-                onClick={handleConnectGoogle}
-                disabled={isConnecting}
-                className="text-xs font-bold h-9 px-5 rounded-xl bg-primary hover:bg-primary/90 text-white shadow-md gap-1.5"
-              >
-                <ShieldCheck className="size-4" />
-                {isConnecting ? "Connecting..." : "Connect Google Account"}
-              </Button>
-            )}
-          </div>
+          {!isConnected && (
+            <Button
+              size="sm"
+              onClick={handleConnectGoogle}
+              disabled={isConnecting}
+              className="text-xs font-bold h-10 px-5 rounded-xl bg-primary hover:bg-primary/90 text-white shadow-md gap-1.5 shrink-0 self-start md:self-center"
+            >
+              <ShieldCheck className="size-4" />
+              {isConnecting ? "Connecting..." : "Connect Google Account"}
+            </Button>
+          )}
         </div>
 
-        {/* Connected Email pill */}
-        {connectedEmail && (
-          <div className="mt-4 pt-3 border-t border-border/50 flex items-center justify-between text-xs text-muted-foreground">
-            <span className="flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-emerald-500" />
-              Connected Google Email: <strong className="text-foreground">{connectedEmail}</strong>
-            </span>
-            <span className="text-[11px] text-muted-foreground">
-              OAuth 2.0 Security Active
-            </span>
+        {/* Bottom Action & Connection Bar (cleanly aligned left-to-right with zero wrapping squeeze) */}
+        {isConnected && (
+          <div className="pt-4 border-t border-border/60 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              {connectedEmail && (
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="size-2 rounded-full bg-emerald-500 shrink-0" />
+                  <span>Connected Email:</span>
+                  <strong className="text-foreground">{connectedEmail}</strong>
+                </span>
+              )}
+              <span className="text-[11px] text-muted-foreground/80 hidden sm:inline">
+                • OAuth 2.0 Security Active
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setIsSelectModalOpen(true)}
+                className="text-xs font-bold h-8.5 px-3 rounded-xl border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 gap-1.5 shadow-xs"
+              >
+                <Layers className="size-3.5" />
+                <span>Change Business Profile</span>
+                {totalLocationsCount > 1 && (
+                  <Badge variant="secondary" className="ml-0.5 px-1.5 py-0 text-[10px] bg-background/80 text-foreground font-mono">
+                    {totalLocationsCount}
+                  </Badge>
+                )}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleSyncWithGoogle}
+                disabled={isSyncing}
+                className="text-xs font-semibold h-8.5 px-3 rounded-xl border-border"
+              >
+                <RefreshCw className={`size-3.5 mr-1.5 ${isSyncing ? "animate-spin text-primary" : ""}`} />
+                {isSyncing ? "Syncing..." : "Sync from Google"}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleConnectGoogle}
+                disabled={isConnecting}
+                className="text-xs font-semibold h-8.5 px-3 rounded-xl border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20"
+              >
+                <ShieldCheck className="size-3.5 mr-1.5" />
+                {isConnecting ? "Redirecting..." : "Reconnect Google"}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={handleDisconnect}
+                className="text-xs font-medium text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 h-8.5 px-3 rounded-xl"
+              >
+                <LogOut className="size-3.5 mr-1" /> Disconnect
+              </Button>
+            </div>
           </div>
         )}
       </div>
@@ -421,7 +424,7 @@ export function GbpConnect({ onProfileChanged, onContinueNext }: GbpConnectProps
                   onClick={onContinueNext}
                   className="text-xs font-bold h-8 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 gap-1"
                 >
-                  <span>Next: Magic QR</span>
+                  <span>Next: Position Map</span>
                   <ArrowRight className="size-3.5" />
                 </Button>
               )}
