@@ -23,12 +23,14 @@ import {
   Clock,
   Store,
   TrendingUp,
+  LocateFixed,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import type {
-  PositionScanSummary,
-  GridPinResult,
-  CompetitorResult,
+import {
+  buildGeoGrid,
+  type PositionScanSummary,
+  type GridPinResult,
+  type CompetitorResult,
 } from "@/lib/google/position-map";
 
 interface BusinessInfo {
@@ -54,11 +56,21 @@ function latLngToWorldPx(lat: number, lng: number, zoom: number) {
   return { x, y };
 }
 
-function defaultZoomForRadius(radiusKm: number): number {
-  if (radiusKm <= 2) return 14;
-  if (radiusKm <= 5) return 13;
-  if (radiusKm <= 10) return 12;
-  return 11;
+function defaultZoomForRadius(radiusKm: number, lat: number): number {
+  const cosLat = Math.max(Math.cos((lat * Math.PI) / 180), 0.2);
+  const desiredDiameterPx = 380;
+  const rawZoom = Math.log2(
+    (desiredDiameterPx * 156543.03392 * cosLat) /
+      (2 * Math.max(1, radiusKm) * 1000)
+  );
+  return Math.max(9, Math.min(15, Math.floor(rawZoom + 0.15)));
+}
+
+function kmToPixels(km: number, lat: number, zoom: number): number {
+  const metersPerPx =
+    (156543.03392 * Math.max(Math.cos((lat * Math.PI) / 180), 0.2)) /
+    Math.pow(2, zoom);
+  return (km * 1000) / Math.max(metersPerPx, 0.01);
 }
 
 function pinColors(rank: number | null) {
@@ -96,10 +108,17 @@ export function GmbPositionMap() {
   >({});
 
   const [gridSize, setGridSize] = useState<3 | 5>(3);
-  const [radiusKm, setRadiusKm] = useState<number>(5);
+  const [radiusKm, setRadiusKm] = useState<number>(10);
   const [isScanning, setIsScanning] = useState(false);
   const [selectedPinIndex, setSelectedPinIndex] = useState<number | null>(null);
   const [zoomOffset, setZoomOffset] = useState<number>(0);
+  const [panOffset, setPanOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [dragState, setDragState] = useState<{
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+  } | null>(null);
 
   // API Key Setup Panel
   const [showKeySetup, setShowKeySetup] = useState(false);
@@ -241,6 +260,7 @@ export function GmbPositionMap() {
       setIsScanning(true);
       setSelectedPinIndex(null);
       setZoomOffset(0);
+      setPanOffset({ x: 0, y: 0 });
       const res = await fetch("/api/gmb/position-map", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -281,21 +301,50 @@ export function GmbPositionMap() {
     }
   };
 
-  // Interactive Tile Map Computation
+  // Sync slider & grid selector when switching to a previously scanned keyword
+  useEffect(() => {
+    if (activeScan) {
+      setRadiusKm(activeScan.radiusKm);
+      setGridSize(activeScan.gridSize);
+      setPanOffset({ x: 0, y: 0 });
+      setZoomOffset(0);
+    }
+  }, [selectedKeyword, activeScan?.scannedAt]);
+
+  // Interactive Tile Map Computation (supports live radius slider + drag-panning)
   const mapCenterLat = activeScan?.centerLat ?? business?.lat ?? 28.6139;
   const mapCenterLng = activeScan?.centerLng ?? business?.lng ?? 77.209;
-  const baseZoom = defaultZoomForRadius(activeScan?.radiusKm ?? radiusKm);
+  const baseZoom = defaultZoomForRadius(radiusKm, mapCenterLat);
   const zoom = Math.max(9, Math.min(16, baseZoom + zoomOffset));
 
-  const mapWidth = 760;
-  const mapHeight = 560;
-  const centerWorld = latLngToWorldPx(mapCenterLat, mapCenterLng, zoom);
+  const mapWidth = 900;
+  const mapHeight = 600;
+  const businessWorld = latLngToWorldPx(mapCenterLat, mapCenterLng, zoom);
+  const viewCenterX = businessWorld.x - panOffset.x;
+  const viewCenterY = businessWorld.y - panOffset.y;
+
+  // True geographic pixel radius of the round coverage circle
+  const circleRadiusPx = kmToPixels(radiusKm, mapCenterLat, zoom);
+  const businessScreenX = businessWorld.x - (viewCenterX - mapWidth / 2);
+  const businessScreenY = businessWorld.y - (viewCenterY - mapHeight / 2);
+
+  // Whether user slid radius/grid away from the last scanned snapshot
+  const scanMatchesCurrentControls =
+    !!activeScan &&
+    activeScan.radiusKm === radiusKm &&
+    activeScan.gridSize === gridSize;
+
+  // Preview pin locations while user adjusts the km slider before hitting scan
+  const previewPins = useMemo(() => {
+    if (scanMatchesCurrentControls) return [];
+    return buildGeoGrid(mapCenterLat, mapCenterLng, gridSize, radiusKm);
+  }, [scanMatchesCurrentControls, mapCenterLat, mapCenterLng, gridSize, radiusKm]);
 
   const tiles = useMemo(() => {
-    const startX = Math.floor((centerWorld.x - mapWidth / 2) / 256) - 1;
-    const endX = Math.floor((centerWorld.x + mapWidth / 2) / 256) + 1;
-    const startY = Math.floor((centerWorld.y - mapHeight / 2) / 256) - 1;
-    const endY = Math.floor((centerWorld.y + mapHeight / 2) / 256) + 1;
+    const startX = Math.floor((viewCenterX - mapWidth / 2) / 256) - 1;
+    const endX = Math.floor((viewCenterX + mapWidth / 2) / 256) + 1;
+    const startY = Math.floor((viewCenterY - mapHeight / 2) / 256) - 1;
+    const endY = Math.floor((viewCenterY + mapHeight / 2) / 256) + 1;
     const maxTile = Math.pow(2, zoom);
     const list: Array<{
       key: string;
@@ -313,13 +362,13 @@ export function GmbPositionMap() {
           key: `${zoom}-${tx}-${ty}`,
           url: `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${zoom}/${ty}/${wrappedX}`,
           fallbackUrl: `https://tile.openstreetmap.org/${zoom}/${wrappedX}/${ty}.png`,
-          left: tx * 256 - (centerWorld.x - mapWidth / 2),
-          top: ty * 256 - (centerWorld.y - mapHeight / 2),
+          left: tx * 256 - (viewCenterX - mapWidth / 2),
+          top: ty * 256 - (viewCenterY - mapHeight / 2),
         });
       }
     }
     return list;
-  }, [centerWorld.x, centerWorld.y, zoom]);
+  }, [viewCenterX, viewCenterY, zoom]);
 
   const displayRank =
     selectedPin !== null
@@ -748,12 +797,12 @@ export function GmbPositionMap() {
           </div>
         </div>
 
-        {/* RIGHT PANEL: Real CartoDB Street Map + Geo-Grid Rank Pins */}
-        <div className="relative rounded-3xl border border-border/80 bg-[#e8ecef] dark:bg-slate-900 overflow-hidden shadow-xs min-h-[560px] flex flex-col">
-          {/* Floating Top Controls */}
+        {/* RIGHT PANEL: Real Street Map + Interactive Radius Slider + Round Radar Circle + Pins */}
+        <div className="relative rounded-3xl border border-border/80 bg-[#e8ecef] dark:bg-slate-900 overflow-hidden shadow-xs min-h-[600px] flex flex-col">
+          {/* Floating Top Controls: Pin Count + Smooth Kilometer Slider + Zoom/Re-center */}
           <div className="absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-            {/* Grid Size & Radius Pills */}
-            <div className="flex flex-wrap items-center gap-1.5 pointer-events-auto">
+            {/* Pin Density + Live Kilometer Range Slider */}
+            <div className="flex flex-wrap items-center gap-2 pointer-events-auto">
               <div className="flex items-center rounded-xl bg-card/95 backdrop-blur-md border border-border/80 p-1 shadow-md">
                 {([3, 5] as const).map((size) => (
                   <button
@@ -767,34 +816,50 @@ export function GmbPositionMap() {
                         : "text-muted-foreground hover:text-foreground"
                     )}
                   >
-                    {size}×{size} ({size * size} pins)
+                    {size === 3 ? "9 pins" : "25 pins"}
                   </button>
                 ))}
               </div>
 
-              <div className="flex items-center rounded-xl bg-card/95 backdrop-blur-md border border-border/80 p-1 shadow-md">
-                {[2, 5, 10].map((r) => (
+              {/* Smooth Kilometer Radius Slider (1 km – 25 km) */}
+              <div className="flex items-center gap-2.5 rounded-xl bg-card/95 backdrop-blur-md border border-border/80 px-3 py-1.5 shadow-md">
+                <span className="text-[11px] font-bold text-muted-foreground whitespace-nowrap">
+                  Radius
+                </span>
+                <input
+                  type="range"
+                  min={1}
+                  max={25}
+                  step={1}
+                  value={radiusKm}
+                  onChange={(e) => {
+                    setRadiusKm(Number(e.target.value));
+                    setZoomOffset(0);
+                    setPanOffset({ x: 0, y: 0 });
+                  }}
+                  aria-label="Coverage radius in kilometers"
+                  className="w-24 sm:w-32 h-1.5 accent-amber-500 cursor-pointer"
+                />
+                <span className="inline-flex items-center justify-center min-w-[46px] rounded-lg bg-amber-500 px-2 py-0.5 text-[11px] font-extrabold text-slate-950">
+                  {radiusKm} km
+                </span>
+                {!scanMatchesCurrentControls && (
                   <button
-                    key={r}
                     type="button"
-                    onClick={() => setRadiusKm(r)}
-                    className={cn(
-                      "px-2 py-1 rounded-lg text-[11px] font-bold transition-all",
-                      radiusKm === r
-                        ? "bg-amber-500 text-slate-950 shadow-xs"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
+                    disabled={isScanning || !selectedKeyword}
+                    onClick={() => void handleRunScan()}
+                    className="rounded-lg bg-primary px-2.5 py-0.5 text-[11px] font-bold text-primary-foreground hover:bg-primary/90 shadow-xs transition-all whitespace-nowrap"
                   >
-                    {r} km
+                    Scan Now
                   </button>
-                ))}
+                )}
               </div>
             </div>
 
-            {/* Timestamp + Zoom Controls */}
+            {/* Timestamp + Zoom & Re-center Controls */}
             <div className="flex items-center gap-1.5 pointer-events-auto">
               {activeScan?.scannedAt && (
-                <div className="hidden sm:flex items-center gap-1.5 rounded-xl bg-card/95 backdrop-blur-md border border-border/80 px-3 py-1.5 text-[11px] font-semibold text-foreground shadow-md">
+                <div className="hidden xl:flex items-center gap-1.5 rounded-xl bg-card/95 backdrop-blur-md border border-border/80 px-3 py-1.5 text-[11px] font-semibold text-foreground shadow-md">
                   <Clock className="size-3 text-primary" />
                   <span>
                     {new Date(activeScan.scannedAt).toLocaleString(undefined, {
@@ -807,9 +872,23 @@ export function GmbPositionMap() {
                 </div>
               )}
               <div className="flex items-center rounded-xl bg-card/95 backdrop-blur-md border border-border/80 p-1 shadow-md">
+                {(panOffset.x !== 0 || panOffset.y !== 0 || zoomOffset !== 0) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPanOffset({ x: 0, y: 0 });
+                      setZoomOffset(0);
+                    }}
+                    title="Re-center map on business"
+                    aria-label="Re-center map"
+                    className="p-1.5 rounded-lg text-primary hover:bg-muted"
+                  >
+                    <LocateFixed className="size-3.5" />
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => setZoomOffset((z) => Math.min(2, z + 1))}
+                  onClick={() => setZoomOffset((z) => Math.min(3, z + 1))}
                   aria-label="Zoom in"
                   className="p-1.5 rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
@@ -827,8 +906,33 @@ export function GmbPositionMap() {
             </div>
           </div>
 
-          {/* Interactive Map Canvas */}
-          <div className="relative w-full flex-1 min-h-[560px] overflow-hidden select-none">
+          {/* Interactive Draggable Map Canvas */}
+          <div
+            className={cn(
+              "relative w-full flex-1 min-h-[600px] overflow-hidden select-none touch-none",
+              dragState ? "cursor-grabbing" : "cursor-grab"
+            )}
+            onPointerDown={(e) => {
+              // Ignore clicks starting on rank pin buttons
+              if ((e.target as HTMLElement).closest("button")) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              setDragState({
+                startX: e.clientX,
+                startY: e.clientY,
+                origX: panOffset.x,
+                origY: panOffset.y,
+              });
+            }}
+            onPointerMove={(e) => {
+              if (!dragState) return;
+              setPanOffset({
+                x: dragState.origX + (e.clientX - dragState.startX),
+                y: dragState.origY + (e.clientY - dragState.startY),
+              });
+            }}
+            onPointerUp={() => setDragState(null)}
+            onPointerCancel={() => setDragState(null)}
+          >
             <div
               className="absolute left-1/2 top-1/2"
               style={{
@@ -851,7 +955,7 @@ export function GmbPositionMap() {
                     img.dataset.fallbackApplied = "1";
                     img.src = t.fallbackUrl;
                   }}
-                  className="absolute max-w-none pointer-events-none opacity-95 saturate-[0.75] contrast-[0.98] dark:opacity-80"
+                  className="absolute max-w-none pointer-events-none opacity-95 saturate-[0.78] contrast-[0.98] dark:opacity-80"
                   style={{
                     width: "256px",
                     height: "256px",
@@ -861,84 +965,128 @@ export function GmbPositionMap() {
                 />
               ))}
 
-              {/* Business Center Pin (when no scan run yet) */}
-              {!activeScan && (
+              {/* True-to-Scale Round Radar Coverage Circle (resizes smoothly as you slide km!) */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-dashed border-primary/70 bg-primary/[0.06] shadow-[0_0_0_1px_rgba(255,255,255,0.45)] transition-[width,height] duration-150"
+                style={{
+                  left: `${businessScreenX}px`,
+                  top: `${businessScreenY}px`,
+                  width: `${Math.max(80, circleRadiusPx * 2)}px`,
+                  height: `${Math.max(80, circleRadiusPx * 2)}px`,
+                }}
+              >
+                {/* Inner Half-Radius Reference Ring */}
                 <div
-                  className="absolute -translate-x-1/2 -translate-y-1/2 z-10 flex flex-col items-center"
-                  style={{ left: `${mapWidth / 2}px`, top: `${mapHeight / 2}px` }}
-                >
-                  <div className="size-16 rounded-full bg-primary/15 border border-primary/30 flex items-center justify-center animate-pulse">
-                    <div className="size-9 rounded-full bg-primary text-primary-foreground shadow-lg flex items-center justify-center">
-                      <Store className="size-4" />
-                    </div>
-                  </div>
-                  <div className="mt-2 rounded-xl bg-card/95 backdrop-blur-md border border-border px-3 py-1.5 text-[11px] font-bold text-foreground shadow-lg text-center">
-                    {business?.location_name || "Your Business Location"}
-                    <p className="text-[10px] font-normal text-muted-foreground">
-                      Click &quot;Check Live Position&quot; to plot {gridSize * gridSize} rank pins
-                    </p>
-                  </div>
-                </div>
-              )}
+                  className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-dashed border-primary/35"
+                  style={{ width: "52%", height: "52%" }}
+                />
+                {/* Radius Pill on Top Rim of Circle */}
+                <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-card/95 border border-primary/40 px-2.5 py-0.5 text-[10px] font-extrabold text-primary shadow-sm whitespace-nowrap">
+                  {radiusKm} km radius
+                </span>
+              </div>
 
-              {/* Live Scanned Geo-Grid Rank Pins (Localo Style!) */}
-              {activeScan?.pins.map((pin) => {
-                const ptWorld = latLngToWorldPx(pin.lat, pin.lng, zoom);
-                const x = ptWorld.x - (centerWorld.x - mapWidth / 2);
-                const y = ptWorld.y - (centerWorld.y - mapHeight / 2);
-                const colors = pinColors(pin.rank);
-                const isSelected = selectedPinIndex === pin.index;
-
+              {/* Preview Circular Pin Markers while adjusting radius/density before rescanning */}
+              {previewPins.map((pt) => {
+                const ptWorld = latLngToWorldPx(pt.lat, pt.lng, zoom);
+                const x = ptWorld.x - (viewCenterX - mapWidth / 2);
+                const y = ptWorld.y - (viewCenterY - mapHeight / 2);
                 return (
-                  <button
-                    key={pin.index}
-                    type="button"
-                    onClick={() =>
-                      setSelectedPinIndex(isSelected ? null : pin.index)
-                    }
-                    title={`Pin #${pin.index + 1} (${pin.lat.toFixed(4)}, ${pin.lng.toFixed(4)}) — ${
-                      pin.rank ? `Rank #${pin.rank}` : "Rank 20+"
-                    }`}
+                  <div
+                    key={`preview-${pt.index}`}
                     className={cn(
-                      "group absolute -translate-x-1/2 -translate-y-1/2 flex items-center justify-center rounded-full border transition-all duration-150 focus:outline-none",
-                      activeScan.gridSize === 5 ? "size-14" : "size-20",
-                      colors.halo,
-                      isSelected
-                        ? "z-20 scale-110 ring-2 ring-primary shadow-xl"
-                        : "z-10 hover:z-20 hover:scale-105"
+                      "pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 z-10 flex items-center justify-center rounded-full border transition-all",
+                      pt.isCenter
+                        ? "size-9 bg-primary text-primary-foreground border-white shadow-lg"
+                        : "size-6 bg-amber-500/85 text-slate-950 border-white/90 shadow-md"
                     )}
                     style={{ left: `${x}px`, top: `${y}px` }}
                   >
-                    <span
-                      className={cn(
-                        "relative flex items-center justify-center rounded-full font-black shadow-md transition-transform",
-                        activeScan.gridSize === 5
-                          ? "size-8 text-xs"
-                          : "size-9 text-xs",
-                        colors.badge,
-                        pin.isCenter && "ring-2 ring-white"
-                      )}
-                    >
-                      {pin.rank !== null ? pin.rank : "20+"}
-
-                      {/* Rank delta badge (+2 / -1) */}
-                      {pin.delta !== null && pin.delta !== 0 && (
-                        <span
-                          className={cn(
-                            "absolute -top-2 -right-2.5 rounded-full px-1 py-0.2 text-[9px] font-extrabold leading-tight shadow-sm border border-white",
-                            pin.delta > 0
-                              ? "bg-emerald-600 text-white"
-                              : "bg-rose-600 text-white"
-                          )}
-                        >
-                          {pin.delta > 0 ? `+${pin.delta}` : pin.delta}
-                        </span>
-                      )}
-                    </span>
-                  </button>
+                    {pt.isCenter ? (
+                      <Store className="size-4" />
+                    ) : (
+                      <span className="text-[10px] font-black">?</span>
+                    )}
+                  </div>
                 );
               })}
+
+              {/* Live Scanned Circular Geo-Grid Rank Pins (Localo Style!) */}
+              {scanMatchesCurrentControls &&
+                activeScan?.pins.map((pin) => {
+                  const ptWorld = latLngToWorldPx(pin.lat, pin.lng, zoom);
+                  const x = ptWorld.x - (viewCenterX - mapWidth / 2);
+                  const y = ptWorld.y - (viewCenterY - mapHeight / 2);
+                  const colors = pinColors(pin.rank);
+                  const isSelected = selectedPinIndex === pin.index;
+
+                  return (
+                    <button
+                      key={pin.index}
+                      type="button"
+                      onClick={() =>
+                        setSelectedPinIndex(isSelected ? null : pin.index)
+                      }
+                      title={`Pin #${pin.index + 1} (${pin.lat.toFixed(4)}, ${pin.lng.toFixed(4)}) — ${
+                        pin.rank ? `Rank #${pin.rank}` : "Rank 20+"
+                      }`}
+                      className={cn(
+                        "group absolute -translate-x-1/2 -translate-y-1/2 flex items-center justify-center rounded-full border transition-all duration-150 focus:outline-none cursor-pointer",
+                        activeScan.gridSize === 5 ? "size-12" : "size-16",
+                        colors.halo,
+                        isSelected
+                          ? "z-20 scale-115 ring-2 ring-primary shadow-xl"
+                          : "z-10 hover:z-20 hover:scale-105"
+                      )}
+                      style={{ left: `${x}px`, top: `${y}px` }}
+                    >
+                      <span
+                        className={cn(
+                          "relative flex items-center justify-center rounded-full font-black shadow-md transition-transform",
+                          activeScan.gridSize === 5
+                            ? "size-7 text-[11px]"
+                            : "size-9 text-xs",
+                          colors.badge,
+                          pin.isCenter && "ring-2 ring-white"
+                        )}
+                      >
+                        {pin.rank !== null ? pin.rank : "20+"}
+
+                        {/* Rank delta badge (+2 / -1) */}
+                        {pin.delta !== null && pin.delta !== 0 && (
+                          <span
+                            className={cn(
+                              "absolute -top-2 -right-2.5 rounded-full px-1 py-0.2 text-[9px] font-extrabold leading-tight shadow-sm border border-white",
+                              pin.delta > 0
+                                ? "bg-emerald-600 text-white"
+                                : "bg-rose-600 text-white"
+                            )}
+                          >
+                            {pin.delta > 0 ? `+${pin.delta}` : pin.delta}
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                  );
+                })}
             </div>
+
+            {/* Prompt Pill at Bottom of Map when Radius Changed */}
+            {!scanMatchesCurrentControls && !isScanning && (
+              <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20">
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={!selectedKeyword}
+                  onClick={() => void handleRunScan()}
+                  className="rounded-full h-9 px-5 text-xs font-bold bg-primary hover:bg-primary/90 text-primary-foreground shadow-xl gap-1.5"
+                >
+                  <Radar className="size-3.5" />
+                  Check {gridSize === 3 ? "9" : "25"} Positions in {radiusKm} km Circle
+                </Button>
+              </div>
+            )}
 
             {/* Scanning Overlay */}
             {isScanning && (
@@ -949,7 +1097,7 @@ export function GmbPositionMap() {
                     Checking Live Google Maps Positions...
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Querying {gridSize * gridSize} GPS grid points around your business for{" "}
+                    Scanning {gridSize * gridSize} circular points across {radiusKm} km for{" "}
                     <strong className="text-foreground">&quot;{selectedKeyword}&quot;</strong>.
                   </p>
                 </div>
@@ -971,7 +1119,7 @@ export function GmbPositionMap() {
               </span>
             </div>
             <span className="text-[10px] text-muted-foreground flex items-center gap-1">
-              <AlertCircle className="size-3" /> Click any rank pin on the map to inspect competitors at that spot
+              <AlertCircle className="size-3" /> Drag map to slide • Slide km bar to resize circle • Click any pin for competitors
             </span>
           </div>
         </div>

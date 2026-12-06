@@ -64,8 +64,13 @@ export interface PositionScanSummary {
 }
 
 /**
- * Generate a symmetric NxN geographic grid centered on `(centerLat, centerLng)`.
- * `radiusKm` is the half-width (distance from center to edge along N/S/E/W).
+ * Generate concentric circular radar points inside a round circle of `radiusKm`
+ * centered on `(centerLat, centerLng)`:
+ *   - gridSize 3 (9 pins):  1 center + 8 evenly spaced on ring (0.76 * radiusKm)
+ *   - gridSize 5 (25 pins): 1 center + 8 inner ring (0.42 * radiusKm) + 16 outer ring (0.84 * radiusKm)
+ *
+ * Every pin sits cleanly inside the circular coverage boundary, matching
+ * Localo's round Position Map layout.
  */
 export function buildGeoGrid(
   centerLat: number,
@@ -73,29 +78,45 @@ export function buildGeoGrid(
   gridSize: 3 | 5,
   radiusKm: number
 ): GeoPoint[] {
-  const half = Math.floor(gridSize / 2);
-  const stepKm = half > 0 ? radiusKm / half : 0;
   const kmPerDegLat = 111.32;
   const kmPerDegLng = Math.max(111.32 * Math.cos((centerLat * Math.PI) / 180), 10);
 
   const points: GeoPoint[] = [];
   let index = 0;
 
-  // row 0 = North (+lat), row gridSize-1 = South (-lat)
-  // col 0 = West (-lng), col gridSize-1 = East (+lng)
-  for (let row = 0; row < gridSize; row++) {
-    const northOffsetKm = (half - row) * stepKm;
-    const lat = centerLat + northOffsetKm / kmPerDegLat;
-    for (let col = 0; col < gridSize; col++) {
-      const eastOffsetKm = (col - half) * stepKm;
-      const lng = centerLng + eastOffsetKm / kmPerDegLng;
+  // Center pin
+  points.push({
+    index: index++,
+    row: 0,
+    col: 0,
+    lat: Number(centerLat.toFixed(6)),
+    lng: Number(centerLng.toFixed(6)),
+    isCenter: true,
+  });
+
+  const rings =
+    gridSize === 5
+      ? [
+          { ringIdx: 1, count: 8, distKm: radiusKm * 0.42, phaseDeg: 0 },
+          { ringIdx: 2, count: 16, distKm: radiusKm * 0.84, phaseDeg: 11.25 },
+        ]
+      : [{ ringIdx: 1, count: 8, distKm: radiusKm * 0.76, phaseDeg: 0 }];
+
+  for (const ring of rings) {
+    for (let k = 0; k < ring.count; k++) {
+      const angleRad = ((k * (360 / ring.count) + ring.phaseDeg) * Math.PI) / 180;
+      // 0° = North, 90° = East
+      const northKm = Math.cos(angleRad) * ring.distKm;
+      const eastKm = Math.sin(angleRad) * ring.distKm;
+      const lat = centerLat + northKm / kmPerDegLat;
+      const lng = centerLng + eastKm / kmPerDegLng;
       points.push({
         index: index++,
-        row,
-        col,
+        row: ring.ringIdx,
+        col: k,
         lat: Number(lat.toFixed(6)),
         lng: Number(lng.toFixed(6)),
-        isCenter: row === half && col === half,
+        isCenter: false,
       });
     }
   }
