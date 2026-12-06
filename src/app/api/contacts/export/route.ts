@@ -109,7 +109,8 @@ export async function GET(req: NextRequest) {
       name: string | null;
       phone: string | null;
       email: string | null;
-      notes: string | null;
+      company: string | null;
+      lead_status: string | null;
       created_at: string | null;
     }> = [];
 
@@ -122,7 +123,7 @@ export async function GET(req: NextRequest) {
         const batchIds = allIds.slice(i, i + ID_BATCH);
         let q = adminDb
           .from("contacts")
-          .select("id, name, phone, email, notes, created_at")
+          .select("id, name, phone, email, company, lead_status, created_at")
           .eq("account_id", accountId)
           .in("id", batchIds);
 
@@ -145,7 +146,7 @@ export async function GET(req: NextRequest) {
       while (true) {
         let q = adminDb
           .from("contacts")
-          .select("id, name, phone, email, notes, created_at")
+          .select("id, name, phone, email, company, lead_status, created_at")
           .eq("account_id", accountId)
           .order("created_at", { ascending: false })
           .range(offset, offset + CHUNK - 1);
@@ -189,7 +190,7 @@ export async function GET(req: NextRequest) {
 
     // 5. Build UTF-8 BOM CSV (Excel & Google Sheets friendly, supports Hindi/Unicode!)
     const lines: string[] = [
-      ["Name", "Phone", "Email", "Tags", "Notes", "Created At"].join(","),
+      ["Name", "Phone", "Email", "Company", "Tags", "Lead Status", "Created At"].join(","),
     ];
 
     for (const c of contacts) {
@@ -202,8 +203,9 @@ export async function GET(req: NextRequest) {
           csvEscape(c.name || ""),
           csvEscape(formatPhoneForCsv(c.phone)),
           csvEscape(c.email || ""),
+          csvEscape(c.company || ""),
           csvEscape(tagList),
-          csvEscape(c.notes || ""),
+          csvEscape(c.lead_status || ""),
           csvEscape(createdDate),
         ].join(",")
       );
