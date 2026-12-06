@@ -86,6 +86,7 @@ function pinColors(rank: number | null) {
 export function GmbPositionMap() {
   const [loading, setLoading] = useState(true);
   const [placesApiConfigured, setPlacesApiConfigured] = useState(false);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [business, setBusiness] = useState<BusinessInfo | null>(null);
   const [keywords, setKeywords] = useState<string[]>([]);
   const [selectedKeyword, setSelectedKeyword] = useState<string>("");
@@ -112,6 +113,7 @@ export function GmbPositionMap() {
       const data = await res.json();
       if (res.ok) {
         setPlacesApiConfigured(!!data.placesApiConfigured);
+        setIsSuperAdmin(!!data.isSuperAdmin);
         setBusiness(data.location || null);
         const kws: string[] = Array.isArray(data.keywords) ? data.keywords : [];
         setKeywords(kws);
@@ -226,8 +228,12 @@ export function GmbPositionMap() {
       return;
     }
     if (!placesApiConfigured) {
-      setShowKeySetup(true);
-      toast.info("Please connect your Google Places API Key first to fetch live Google Maps ranks.");
+      if (isSuperAdmin) {
+        setShowKeySetup(true);
+        toast.info("Paste your Master Google Places API Key once to activate live rankings for all accounts.");
+      } else {
+        toast.info("Live Position Map is being activated by your platform administrator. Please try again shortly.");
+      }
       return;
     }
 
@@ -328,8 +334,8 @@ export function GmbPositionMap() {
 
   return (
     <div className="space-y-4">
-      {/* API Key Setup Banner / Panel (shown when not configured or user clicks API Key button) */}
-      {(!placesApiConfigured || showKeySetup) && (
+      {/* Super Admin ONLY: One-time Master Google Places API Key Setup (End-users NEVER see this!) */}
+      {isSuperAdmin && (!placesApiConfigured || showKeySetup) && (
         <Card className="rounded-3xl border-amber-500/40 bg-gradient-to-br from-amber-500/[0.08] via-card to-card shadow-sm">
           <CardContent className="p-5 sm:p-6 space-y-4">
             <div className="flex items-start justify-between gap-3">
@@ -338,16 +344,19 @@ export function GmbPositionMap() {
                   <KeyRound className="size-5" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                    Setup Google Places API (New) Key for Real Live Rankings
+                  <h3 className="text-sm font-bold text-foreground flex flex-wrap items-center gap-2">
+                    Super Admin Setup: Master Google Places API Key (All Accounts)
+                    <Badge variant="outline" className="bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30 text-[10px]">
+                      Visible Only to Super Admin
+                    </Badge>
                     {placesApiConfigured && (
                       <Badge className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 text-[10px]">
-                        Connected
+                        Active for All Users
                       </Badge>
                     )}
                   </h3>
                   <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
-                    Uses official Google Maps Places API (New) to check your real live rank (#1–#20) across every grid pin around your city — Google provides free monthly Maps Platform credit covering thousands of checks.
+                    Set this key ONCE here (or in <strong>Super Admin → Platform Settings</strong>). Every customer account on your platform will automatically get 1-click Live Position Map without ever seeing any API key setup.
                   </p>
                 </div>
               </div>
@@ -383,7 +392,7 @@ export function GmbPositionMap() {
                 type="password"
                 value={apiKeyInput}
                 onChange={(e) => setApiKeyInput(e.target.value)}
-                placeholder="AIzaSy..."
+                placeholder="AIzaSy... (Master Platform Key)"
                 className="flex-1 h-9 rounded-xl text-xs font-mono bg-background"
               />
               <Button
@@ -399,13 +408,23 @@ export function GmbPositionMap() {
                 ) : (
                   <>
                     <CheckCircle2 className="size-3.5 mr-1.5" />
-                    Verify &amp; Save API Key
+                    Verify &amp; Activate for All Users
                   </>
                 )}
               </Button>
             </form>
           </CardContent>
         </Card>
+      )}
+
+      {/* Clean non-technical notice for regular users only if Admin hasn't configured key yet */}
+      {!isSuperAdmin && !placesApiConfigured && (
+        <div className="flex items-center gap-3 p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs text-muted-foreground">
+          <AlertCircle className="size-4 text-amber-500 shrink-0" />
+          <span>
+            Live Google Maps Rank Tracker is being activated by the platform administrator. Once enabled, you can check your rankings in 1 click with no extra setup.
+          </span>
+        </div>
       )}
 
       {/* Main Localo-Style 2-Column Position Map Workspace */}
@@ -418,14 +437,16 @@ export function GmbPositionMap() {
               <span className="text-xs font-bold text-foreground">
                 Keywords ({keywords.length})
               </span>
-              <button
-                type="button"
-                onClick={() => setShowKeySetup((s) => !s)}
-                className="text-[11px] font-semibold text-muted-foreground hover:text-primary flex items-center gap-1"
-              >
-                <KeyRound className="size-3" />
-                {placesApiConfigured ? "API Key Active" : "Setup API Key"}
-              </button>
+              {isSuperAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setShowKeySetup((s) => !s)}
+                  className="text-[11px] font-semibold text-muted-foreground hover:text-primary flex items-center gap-1"
+                >
+                  <KeyRound className="size-3" />
+                  {placesApiConfigured ? "Master Key Active" : "Admin API Setup"}
+                </button>
+              )}
             </div>
 
             <div className="flex flex-wrap gap-1.5">

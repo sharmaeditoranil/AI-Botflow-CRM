@@ -36,6 +36,7 @@ export default function SuperAdminSettingsPage() {
     razorpay_webhook_secret: '',
     google_client_id: '',
     google_client_secret: '',
+    google_places_api_key: '',
     admin_openai_api_key: '',
     admin_gemini_api_key: '',
     admin_ai_model: 'gpt-4o-mini',
@@ -64,6 +65,7 @@ export default function SuperAdminSettingsPage() {
             razorpay_webhook_secret: data.settings.razorpay_webhook_secret || '',
             google_client_id: data.settings.google_client_id || '',
             google_client_secret: data.settings.google_client_secret || '',
+            google_places_api_key: data.settings.google_places_api_key || '',
             admin_openai_api_key: data.settings.admin_openai_api_key || '',
             admin_gemini_api_key: data.settings.admin_gemini_api_key || '',
             admin_ai_model: data.settings.admin_ai_model || 'gpt-4o-mini',
@@ -398,6 +400,21 @@ export default function SuperAdminSettingsPage() {
                 className="border-border bg-muted"
               />
             </div>
+            <div className="space-y-1 sm:col-span-2">
+              <Label className="text-muted-foreground">
+                Master Google Places API (New) Key — For Live Position Map (All Users)
+              </Label>
+              <Input
+                type="password"
+                placeholder="AIzaSy... (Set once here — works automatically for all CRM accounts)"
+                value={form.google_places_api_key}
+                onChange={(e) => setForm({ ...form, google_places_api_key: e.target.value })}
+                className="border-border bg-muted font-mono text-xs"
+              />
+              <span className="text-[10px] text-muted-foreground block">
+                Google Cloud Console ➔ APIs &amp; Services ➔ Library ➔ Enable &quot;Places API (New)&quot; ➔ Credentials ➔ Create API Key. End-users will never be asked for any API key.
+              </span>
+            </div>
           </div>
           <div className="rounded-lg border border-border/80 bg-muted/40 p-3 text-[11px] text-muted-foreground space-y-1">
             <p>
@@ -405,7 +422,7 @@ export default function SuperAdminSettingsPage() {
               <code className="text-primary font-semibold">https://dash.aibotflow.in/api/google/oauth/callback</code>
             </p>
             <p className="text-[10px] text-muted-foreground/80">
-              Enable &quot;My Business Account Management API&quot; &amp; &quot;My Business Business Information API&quot; in your Google Cloud project.
+              Enable &quot;My Business Account Management API&quot;, &quot;My Business Business Information API&quot;, &amp; &quot;Places API (New)&quot; in your Google Cloud project.
             </p>
           </div>
         </CardContent>

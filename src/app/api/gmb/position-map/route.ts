@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getAdminSupabase } from "@/lib/auth/super-admin";
 import {
+  getPlatformGooglePlacesApiKey,
+  savePlatformGooglePlacesApiKey,
+} from "@/lib/google/places-key";
+import {
   geocodeAddress,
   geocodeByPlaceId,
   runGeoGridScan,
@@ -22,7 +26,7 @@ async function getTenantContext() {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("account_id")
+    .select("account_id, is_super_admin")
     .eq("user_id", user.id)
     .maybeSingle();
 
@@ -51,22 +55,22 @@ async function getTenantContext() {
 
   return {
     accountId: profile.account_id,
+    isSuperAdmin: Boolean(profile.is_super_admin),
     adminDb,
     googleAccount,
     activeLocation,
   };
 }
 
-function resolvePlacesApiKey(
+async function resolvePlacesApiKey(
   googleAccount: any,
   activeLocation: any
-): string | null {
-  const envKey =
-    process.env.GOOGLE_PLACES_API_KEY?.trim() ||
-    process.env.GOOGLE_MAPS_API_KEY?.trim() ||
-    null;
-  if (envKey) return envKey;
+): Promise<string | null> {
+  // 1. Platform-wide Super Admin Master Key (shared across ALL accounts)
+  const platformKey = await getPlatformGooglePlacesApiKey();
+  if (platformKey) return platformKey;
 
+  // 2. Legacy per-account fallback (if ever saved previously)
   const accKey =
     typeof googleAccount?.metadata?.google_places_api_key === "string"
       ? googleAccount.metadata.google_places_api_key.trim()
@@ -106,8 +110,8 @@ export async function GET() {
     const ctx = await getTenantContext();
     if ("error" in ctx) return ctx.error;
 
-    const { googleAccount, activeLocation } = ctx;
-    const apiKey = resolvePlacesApiKey(googleAccount, activeLocation);
+    const { googleAccount, activeLocation, isSuperAdmin } = ctx;
+    const apiKey = await resolvePlacesApiKey(googleAccount, activeLocation);
     const locMeta = (activeLocation?.metadata as Record<string, any>) || {};
 
     const savedKeywords: string[] =
@@ -122,6 +126,7 @@ export async function GET() {
 
     return NextResponse.json({
       placesApiConfigured: !!apiKey,
+      isSuperAdmin,
       location: activeLocation
         ? {
             id: activeLocation.id,
@@ -149,12 +154,19 @@ export async function POST(req: NextRequest) {
     const ctx = await getTenantContext();
     if ("error" in ctx) return ctx.error;
 
-    const { adminDb, googleAccount, activeLocation } = ctx;
+    const { adminDb, googleAccount, activeLocation, isSuperAdmin } = ctx;
     const body = await req.json();
     const action = String(body.action || "scan");
 
-    // 1. Save & live-verify Google Places API (New) Key
+    // 1. Save & live-verify Master Google Places API (New) Key (Super Admin ONLY — applies to all users!)
     if (action === "save_key") {
+      if (!isSuperAdmin) {
+        return NextResponse.json(
+          { error: "Only platform Super Admins can configure the master Google Places API key." },
+          { status: 403 }
+        );
+      }
+
       const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
       if (!apiKey || apiKey.length < 20) {
         return NextResponse.json(
@@ -181,20 +193,15 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // Persist in google_business_accounts.metadata (and activeLocation.metadata fallback)
-      if (googleAccount?.id) {
-        await adminDb
-          .from("google_business_accounts")
-          .update({
-            metadata: {
-              ...((googleAccount.metadata as Record<string, any>) || {}),
-              google_places_api_key: apiKey,
-            },
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", googleAccount.id);
+      const saveRes = await savePlatformGooglePlacesApiKey(apiKey);
+      if (!saveRes.ok) {
+        return NextResponse.json(
+          { error: saveRes.error || "Failed to save Master Google Places API key." },
+          { status: 500 }
+        );
       }
 
+      // Auto-geocode Super Admin's own active location if present
       if (activeLocation?.id) {
         const locMeta = (activeLocation.metadata as Record<string, any>) || {};
         let geoLat = typeof locMeta.geo_lat === "number" ? locMeta.geo_lat : null;
@@ -216,22 +223,25 @@ export async function POST(req: NextRequest) {
           }
         }
 
-        await adminDb
-          .from("google_business_locations")
-          .update({
-            metadata: {
-              ...locMeta,
-              ...(!googleAccount?.id ? { google_places_api_key: apiKey } : {}),
-              ...(geoLat !== null && geoLng !== null ? { geo_lat: geoLat, geo_lng: geoLng } : {}),
-            },
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", activeLocation.id);
+        if (geoLat !== null && geoLng !== null) {
+          await adminDb
+            .from("google_business_locations")
+            .update({
+              metadata: {
+                ...locMeta,
+                geo_lat: geoLat,
+                geo_lng: geoLng,
+              },
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", activeLocation.id);
+        }
       }
 
       return NextResponse.json({
         success: true,
-        message: "Google Places API Key verified & saved! You can now run live Position Map scans.",
+        message:
+          "Master Google Places API Key verified & activated for ALL accounts on the platform!",
       });
     }
 
@@ -270,13 +280,14 @@ export async function POST(req: NextRequest) {
 
     // 3. Run live Geo-Grid Position Map Scan
     if (action === "scan") {
-      const apiKey = resolvePlacesApiKey(googleAccount, activeLocation);
+      const apiKey = await resolvePlacesApiKey(googleAccount, activeLocation);
       if (!apiKey) {
         return NextResponse.json(
           {
             needsPlacesApiKey: true,
-            error:
-              "Google Places API Key is required to fetch real live Google Maps rankings. Click 'Setup Google Places API Key' to activate.",
+            error: isSuperAdmin
+              ? "Master Google Places API Key is not set yet. Paste it once in Super Admin Settings (or above) to activate Position Map for all accounts."
+              : "Live Position Map is being activated by the platform administrator. Please check back shortly.",
           },
           { status: 400 }
         );

@@ -1,16 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { assertSuperAdmin, getAdminSupabase, logSuperAdminAction } from '@/lib/auth/super-admin';
+import {
+  getPlatformGooglePlacesApiKey,
+  savePlatformGooglePlacesApiKey,
+} from '@/lib/google/places-key';
 
 export async function GET() {
   try {
     await assertSuperAdmin();
     const supabase = getAdminSupabase();
 
-    const { data: settings } = await supabase
-      .from('platform_settings')
-      .select('*')
-      .eq('id', 'default')
-      .single();
+    const [settingsRes, placesApiKey] = await Promise.all([
+      supabase
+        .from('platform_settings')
+        .select('*')
+        .eq('id', 'default')
+        .single(),
+      getPlatformGooglePlacesApiKey(),
+    ]);
+    const settings = settingsRes.data;
 
     const defaultSettings = {
       meta_app_id: '',
@@ -23,6 +31,7 @@ export async function GET() {
       razorpay_webhook_secret: '',
       google_client_id: process.env.GOOGLE_CLIENT_ID || '',
       google_client_secret: process.env.GOOGLE_CLIENT_SECRET || '',
+      google_places_api_key: '',
       admin_openai_api_key: process.env.OPENAI_API_KEY || '',
       admin_gemini_api_key: process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || '',
       admin_ai_model: 'gpt-4o-mini',
@@ -42,6 +51,7 @@ export async function GET() {
         settings?.google_client_id || process.env.GOOGLE_CLIENT_ID || '',
       google_client_secret:
         settings?.google_client_secret || process.env.GOOGLE_CLIENT_SECRET || '',
+      google_places_api_key: placesApiKey || '',
       admin_openai_api_key:
         settings?.admin_openai_api_key || process.env.OPENAI_API_KEY || '',
       admin_gemini_api_key:
@@ -138,6 +148,17 @@ export async function POST(req: NextRequest) {
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    // Save platform-wide Google Places API Key for all tenants' GMB Position Map
+    if ('google_places_api_key' in body) {
+      const saveKeyRes = await savePlatformGooglePlacesApiKey(body.google_places_api_key || null);
+      if (!saveKeyRes.ok) {
+        return NextResponse.json(
+          { error: saveKeyRes.error || 'Failed to save Google Places API key' },
+          { status: 500 }
+        );
+      }
     }
 
     await logSuperAdminAction({
