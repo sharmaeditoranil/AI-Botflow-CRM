@@ -55,10 +55,10 @@ function latLngToWorldPx(lat: number, lng: number, zoom: number) {
 }
 
 function defaultZoomForRadius(radiusKm: number): number {
-  if (radiusKm <= 2) return 13;
-  if (radiusKm <= 5) return 12;
-  if (radiusKm <= 10) return 11;
-  return 10;
+  if (radiusKm <= 2) return 14;
+  if (radiusKm <= 5) return 13;
+  if (radiusKm <= 10) return 12;
+  return 11;
 }
 
 function pinColors(rank: number | null) {
@@ -297,16 +297,22 @@ export function GmbPositionMap() {
     const startY = Math.floor((centerWorld.y - mapHeight / 2) / 256) - 1;
     const endY = Math.floor((centerWorld.y + mapHeight / 2) / 256) + 1;
     const maxTile = Math.pow(2, zoom);
-    const list: Array<{ key: string; url: string; left: number; top: number }> = [];
+    const list: Array<{
+      key: string;
+      url: string;
+      fallbackUrl: string;
+      left: number;
+      top: number;
+    }> = [];
 
     for (let tx = startX; tx <= endX; tx++) {
       for (let ty = startY; ty <= endY; ty++) {
         if (ty < 0 || ty >= maxTile) continue;
         const wrappedX = ((tx % maxTile) + maxTile) % maxTile;
-        const sub = ["a", "b", "c"][Math.abs(tx + ty) % 3];
         list.push({
           key: `${zoom}-${tx}-${ty}`,
-          url: `https://${sub}.basemaps.cartocdn.com/light_all/${zoom}/${wrappedX}/${ty}@2x.png`,
+          url: `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${zoom}/${ty}/${wrappedX}`,
+          fallbackUrl: `https://tile.openstreetmap.org/${zoom}/${wrappedX}/${ty}.png`,
           left: tx * 256 - (centerWorld.x - mapWidth / 2),
           top: ty * 256 - (centerWorld.y - mapHeight / 2),
         });
@@ -831,7 +837,7 @@ export function GmbPositionMap() {
                 transform: "translate(-50%, -50%)",
               }}
             >
-              {/* Crisp CartoDB Positron Street Map Tiles */}
+              {/* Crisp Watermark-Free Street Map Tiles (ArcGIS World Street Map with OSM fallback) */}
               {tiles.map((t) => (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
@@ -839,7 +845,13 @@ export function GmbPositionMap() {
                   src={t.url}
                   alt=""
                   draggable={false}
-                  className="absolute max-w-none pointer-events-none opacity-95 dark:opacity-80"
+                  onError={(e) => {
+                    const img = e.currentTarget;
+                    if (img.dataset.fallbackApplied) return;
+                    img.dataset.fallbackApplied = "1";
+                    img.src = t.fallbackUrl;
+                  }}
+                  className="absolute max-w-none pointer-events-none opacity-95 saturate-[0.75] contrast-[0.98] dark:opacity-80"
                   style={{
                     width: "256px",
                     height: "256px",
