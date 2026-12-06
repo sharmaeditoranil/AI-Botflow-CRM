@@ -142,6 +142,8 @@ export async function findMessageByWahaId(db: any, rawId: string) {
   if (exact) return exact;
 
   // 2. If rawId is composite (contains '_'), extract stanza ID and try exact match
+  // NOTE: Never run leading-wildcard ILIKE (`%_${id}`) here — on large `messages` tables
+  // it forces a full-table sequential scan on every WhatsApp ACK webhook and saturates Postgres.
   const lastUnderscore = rawId.lastIndexOf('_');
   if (lastUnderscore !== -1) {
     const stanzaId = rawId.slice(lastUnderscore + 1);
@@ -154,26 +156,7 @@ export async function findMessageByWahaId(db: any, rawId: string) {
         .limit(1)
         .maybeSingle();
       if (byStanza) return byStanza;
-
-      const { data: byEnding } = await db
-        .from('messages')
-        .select('id, status, conversation_id, message_id')
-        .ilike('message_id', `%_${stanzaId}`)
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      if (byEnding) return byEnding;
     }
-  } else if (rawId.length >= 6) {
-    // 3. rawId is a short stanza ID (e.g. 3EB...), check if stored message_id ends with `_${rawId}`
-    const { data: byEnding } = await db
-      .from('messages')
-      .select('id, status, conversation_id, message_id')
-      .ilike('message_id', `%_${rawId}`)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (byEnding) return byEnding;
   }
 
   return null;
@@ -196,6 +179,7 @@ async function wahaFetch<T = any>(
       ...options,
       headers,
       cache: 'no-store',
+      signal: options.signal ?? AbortSignal.timeout(10000),
     });
 
     const contentType = res.headers.get('content-type') || '';
@@ -251,7 +235,7 @@ export async function getOrCreateWahaSession(sessionName: string): Promise<WahaS
     webhooks: [
       {
         url: webhookUrl,
-        events: ['message', 'message.any', 'message.ack', 'message.ack.group', 'session.status'],
+        events: ['message.any', 'message.ack', 'session.status'],
       },
     ],
     noweb: {
@@ -325,7 +309,7 @@ export async function syncWahaSessionWebhooks(sessionName: string): Promise<bool
           webhooks: [
             {
               url: webhookUrl,
-              events: ['message', 'message.any', 'message.ack', 'message.ack.group', 'session.status'],
+              events: ['message.any', 'message.ack', 'session.status'],
             },
           ],
           noweb: {
