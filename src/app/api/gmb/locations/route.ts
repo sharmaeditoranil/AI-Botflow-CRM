@@ -269,3 +269,69 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: err.message }, { status: 500 });
   }
 }
+
+export async function PATCH(req: NextRequest) {
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("account_id")
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+    if (!profile?.account_id) {
+      return NextResponse.json({ error: "No active account" }, { status: 400 });
+    }
+
+    const body = await req.json();
+    const { locationId, profileProtectionEnabled } = body;
+    if (!locationId || typeof profileProtectionEnabled !== "boolean") {
+      return NextResponse.json({ error: "Missing locationId or profileProtectionEnabled" }, { status: 400 });
+    }
+
+    const adminDb = getAdminSupabase();
+    const { data: existing } = await adminDb
+      .from("google_business_locations")
+      .select("id, metadata")
+      .eq("account_id", profile.account_id)
+      .eq("id", locationId)
+      .maybeSingle();
+
+    if (!existing) {
+      return NextResponse.json({ error: "Location not found" }, { status: 404 });
+    }
+
+    const nextMeta = {
+      ...((existing.metadata as Record<string, unknown>) || {}),
+      profile_protection_enabled: profileProtectionEnabled,
+      profile_protection_updated_at: new Date().toISOString(),
+    };
+
+    const { data: updated, error: updErr } = await adminDb
+      .from("google_business_locations")
+      .update({
+        metadata: nextMeta,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", existing.id)
+      .select()
+      .single();
+
+    if (updErr) {
+      return NextResponse.json({ error: updErr.message }, { status: 500 });
+    }
+
+    return NextResponse.json({ success: true, location: updated });
+  } catch (err: any) {
+    return NextResponse.json({ error: err.message }, { status: 500 });
+  }
+}

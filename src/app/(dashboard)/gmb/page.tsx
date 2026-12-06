@@ -18,6 +18,7 @@ import {
   ExternalLink,
   Layers,
   Radar,
+  ShieldCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -185,6 +186,19 @@ export default function GmbPage() {
             />
             <span>{isGoogleConnected ? "Google Synced" : "Not Synced"}</span>
           </div>
+
+          {/* Profile Protection Active Pill (visible across all GMB tabs) */}
+          {isGoogleConnected &&
+            activeLocation &&
+            activeLocation.metadata?.profile_protection_enabled !== false && (
+              <div
+                title="Profile Protection & Optimization is active for this Google Business Profile"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-teal-500/30 bg-teal-500/10 text-teal-600 dark:text-teal-400 text-xs font-bold"
+              >
+                <ShieldCheck className="size-3.5 shrink-0" />
+                <span>Protected &amp; Optimized</span>
+              </div>
+            )}
 
           {/* Change Business Profile button */}
           {isGoogleConnected && (

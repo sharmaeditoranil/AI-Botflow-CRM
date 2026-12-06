@@ -57,6 +57,8 @@ export function GbpConnect({ onProfileChanged, onContinueNext }: GbpConnectProps
   const [selectingLocId, setSelectingLocId] = useState<string | null>(null);
   const [isSelectModalOpen, setIsSelectModalOpen] = useState(false);
   const [reconnectNotice, setReconnectNotice] = useState<string | null>(null);
+  const [protectionEnabled, setProtectionEnabled] = useState(true);
+  const [isTogglingProtection, setIsTogglingProtection] = useState(false);
 
   // Single dedicated location for this account
   const [location, setLocation] = useState<GmbLocation | null>(null);
@@ -97,6 +99,7 @@ export function GbpConnect({ onProfileChanged, onContinueNext }: GbpConnectProps
           setPhone(primary.phone || "");
           setAddress(primary.address || "");
           setWebsite(primary.website || "");
+          setProtectionEnabled(primary.metadata?.profile_protection_enabled !== false);
         } else {
           setLocation(null);
         }
@@ -127,6 +130,40 @@ export function GbpConnect({ onProfileChanged, onContinueNext }: GbpConnectProps
       toast.error(err.message || "Failed to initiate Google OAuth");
     } finally {
       setIsConnecting(false);
+    }
+  };
+
+  const handleToggleProtection = async () => {
+    if (!location?.id || isTogglingProtection) return;
+    const nextVal = !protectionEnabled;
+    setProtectionEnabled(nextVal);
+    try {
+      setIsTogglingProtection(true);
+      const res = await fetch("/api/gmb/locations", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          locationId: location.id,
+          profileProtectionEnabled: nextVal,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        toast.success(
+          nextVal
+            ? "Profile Protection Activated — Your Google Business Profile is protected & optimized!"
+            : "Profile Protection paused."
+        );
+        onProfileChanged?.();
+      } else {
+        setProtectionEnabled(!nextVal);
+        toast.error(data.error || "Failed to update protection status");
+      }
+    } catch {
+      setProtectionEnabled(!nextVal);
+      toast.error("Network error updating protection status");
+    } finally {
+      setIsTogglingProtection(false);
     }
   };
 
@@ -261,9 +298,16 @@ export function GbpConnect({ onProfileChanged, onContinueNext }: GbpConnectProps
                   {storeName || "Your Google Business Profile"}
                 </h2>
                 {isConnected ? (
-                  <Badge variant="outline" className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 text-[10px] font-bold gap-1 py-0.5 shrink-0">
-                    <CheckCircle2 className="size-3" /> Google Account Linked
-                  </Badge>
+                  <>
+                    <Badge variant="outline" className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 text-[10px] font-bold gap-1 py-0.5 shrink-0">
+                      <CheckCircle2 className="size-3" /> Google Account Linked
+                    </Badge>
+                    {location && protectionEnabled && (
+                      <Badge variant="outline" className="bg-teal-500/10 text-teal-600 dark:text-teal-400 border-teal-500/30 text-[10px] font-bold gap-1 py-0.5 shrink-0">
+                        <ShieldCheck className="size-3" /> Protected &amp; Optimized
+                      </Badge>
+                    )}
+                  </>
                 ) : (
                   <Badge variant="outline" className="bg-amber-500/10 text-amber-600 border-amber-500/30 text-[10px] font-bold shrink-0">
                     Setup Profile
@@ -291,6 +335,80 @@ export function GbpConnect({ onProfileChanged, onContinueNext }: GbpConnectProps
             </Button>
           )}
         </div>
+
+        {/* Profile Protection & Smart Optimization Toggle Strip */}
+        {isConnected && location && (
+          <div
+            className={cn(
+              "flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border px-4 py-3 transition-all",
+              protectionEnabled
+                ? "border-emerald-500/30 bg-emerald-500/[0.06]"
+                : "border-border/70 bg-muted/30"
+            )}
+          >
+            <div className="flex items-start sm:items-center gap-3 min-w-0">
+              <div
+                className={cn(
+                  "flex size-9 shrink-0 items-center justify-center rounded-xl border transition-colors",
+                  protectionEnabled
+                    ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-600 dark:text-emerald-400"
+                    : "bg-muted border-border text-muted-foreground"
+                )}
+              >
+                <ShieldCheck className="size-4.5" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-bold text-foreground">
+                    Profile Protection
+                  </span>
+                  <span
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold",
+                      protectionEnabled
+                        ? "bg-emerald-500 text-white shadow-xs"
+                        : "bg-muted text-muted-foreground border border-border"
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "size-1.5 rounded-full",
+                        protectionEnabled ? "bg-white animate-pulse" : "bg-muted-foreground/50"
+                      )}
+                    />
+                    {protectionEnabled ? "Protected & Optimized" : "Protection Off"}
+                  </span>
+                </div>
+                <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">
+                  {protectionEnabled
+                    ? "Your Google Business Profile is actively safeguarded, monitored for review activity, and kept optimization-ready."
+                    : "Turn on to keep your connected Google Business Profile safeguarded and optimization-ready."}
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={protectionEnabled}
+              aria-label="Toggle Profile Protection"
+              disabled={isTogglingProtection}
+              onClick={handleToggleProtection}
+              className={cn(
+                "relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus:outline-none self-end sm:self-center",
+                protectionEnabled ? "bg-emerald-500" : "bg-muted-foreground/30",
+                isTogglingProtection && "opacity-60"
+              )}
+            >
+              <span
+                className={cn(
+                  "pointer-events-none inline-block size-5 transform rounded-full bg-white shadow-md ring-0 transition-transform",
+                  protectionEnabled ? "translate-x-5" : "translate-x-0"
+                )}
+              />
+            </button>
+          </div>
+        )}
 
         {/* Bottom Action & Connection Bar (cleanly aligned left-to-right with zero wrapping squeeze) */}
         {isConnected && (
