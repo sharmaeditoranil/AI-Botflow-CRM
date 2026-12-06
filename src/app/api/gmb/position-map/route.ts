@@ -299,7 +299,7 @@ export async function POST(req: NextRequest) {
       }
 
       const gridSize: 3 | 5 = body.gridSize === 5 ? 5 : 3;
-      const radiusKm = Math.max(1, Math.min(25, Number(body.radiusKm) || 5));
+      const radiusKm = Math.max(1, Math.min(100, Number(body.radiusKm) || 5));
 
       const locMeta = (activeLocation.metadata as Record<string, any>) || {};
       let centerLat: number | null =

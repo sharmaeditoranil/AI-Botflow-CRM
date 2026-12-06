@@ -63,7 +63,7 @@ function defaultZoomForRadius(radiusKm: number, lat: number): number {
     (desiredDiameterPx * 156543.03392 * cosLat) /
       (2 * Math.max(1, radiusKm) * 1000)
   );
-  return Math.max(9, Math.min(15, Math.floor(rawZoom + 0.15)));
+  return Math.max(7, Math.min(15, Math.floor(rawZoom + 0.15)));
 }
 
 function kmToPixels(km: number, lat: number, zoom: number): number {
@@ -315,7 +315,7 @@ export function GmbPositionMap() {
   const mapCenterLat = activeScan?.centerLat ?? business?.lat ?? 28.6139;
   const mapCenterLng = activeScan?.centerLng ?? business?.lng ?? 77.209;
   const baseZoom = defaultZoomForRadius(radiusKm, mapCenterLat);
-  const zoom = Math.max(9, Math.min(16, baseZoom + zoomOffset));
+  const zoom = Math.max(6, Math.min(16, baseZoom + zoomOffset));
 
   const mapWidth = 900;
   const mapHeight = 600;
@@ -821,7 +821,7 @@ export function GmbPositionMap() {
                 ))}
               </div>
 
-              {/* Smooth Kilometer Radius Slider (1 km – 25 km) */}
+              {/* Smooth Kilometer Radius Slider (1 km – 100 km) */}
               <div className="flex items-center gap-2.5 rounded-xl bg-card/95 backdrop-blur-md border border-border/80 px-3 py-1.5 shadow-md">
                 <span className="text-[11px] font-bold text-muted-foreground whitespace-nowrap">
                   Radius
@@ -829,7 +829,7 @@ export function GmbPositionMap() {
                 <input
                   type="range"
                   min={1}
-                  max={25}
+                  max={100}
                   step={1}
                   value={radiusKm}
                   onChange={(e) => {
@@ -838,9 +838,9 @@ export function GmbPositionMap() {
                     setPanOffset({ x: 0, y: 0 });
                   }}
                   aria-label="Coverage radius in kilometers"
-                  className="w-24 sm:w-32 h-1.5 accent-amber-500 cursor-pointer"
+                  className="w-28 sm:w-36 h-1.5 accent-amber-500 cursor-pointer"
                 />
-                <span className="inline-flex items-center justify-center min-w-[46px] rounded-lg bg-amber-500 px-2 py-0.5 text-[11px] font-extrabold text-slate-950">
+                <span className="inline-flex items-center justify-center min-w-[54px] rounded-lg bg-amber-500 px-2 py-0.5 text-[11px] font-extrabold text-slate-950">
                   {radiusKm} km
                 </span>
                 {!scanMatchesCurrentControls && (
