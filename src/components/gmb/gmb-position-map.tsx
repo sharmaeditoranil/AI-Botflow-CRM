@@ -24,6 +24,9 @@ import {
   Store,
   TrendingUp,
   LocateFixed,
+  Layers,
+  Map as MapIcon,
+  Satellite,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -45,7 +48,7 @@ interface BusinessInfo {
   lng: number | null;
 }
 
-// Web Mercator projection helpers for crisp real CartoDB map tiles
+// Web Mercator projection helpers for crisp Google Maps tiles
 function latLngToWorldPx(lat: number, lng: number, zoom: number) {
   const scale = 256 * Math.pow(2, zoom);
   const x = ((lng + 180) / 360) * scale;
@@ -73,24 +76,39 @@ function kmToPixels(km: number, lat: number, zoom: number): number {
   return (km * 1000) / Math.max(metersPerPx, 0.01);
 }
 
+function computeGoogleScaleBar(lat: number, zoom: number): { label: string; widthPx: number } {
+  const metersPerPx =
+    (156543.03392 * Math.max(Math.cos((lat * Math.PI) / 180), 0.2)) /
+    Math.pow(2, zoom);
+  const targetMeters = metersPerPx * 84;
+  const niceSteps = [100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000];
+  let chosen = niceSteps[0];
+  for (const step of niceSteps) {
+    if (step <= targetMeters * 1.35) chosen = step;
+  }
+  const widthPx = Math.max(36, Math.min(120, Math.round(chosen / Math.max(metersPerPx, 0.01))));
+  const label = chosen >= 1000 ? `${chosen / 1000} km` : `${chosen} m`;
+  return { label, widthPx };
+}
+
 function pinColors(rank: number | null) {
   if (rank !== null && rank <= 3) {
     return {
-      halo: "bg-emerald-500/20 border-emerald-500/35",
-      badge: "bg-emerald-500 text-white shadow-emerald-500/30",
+      halo: "bg-[#188038]/18 border-[#188038]/40",
+      badge: "bg-[#188038] text-white shadow-[0_2px_8px_rgba(24,128,56,0.45)]",
       pill: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30",
     };
   }
   if (rank !== null && rank <= 10) {
     return {
-      halo: "bg-amber-500/20 border-amber-500/35",
-      badge: "bg-orange-500 text-white shadow-orange-500/30",
+      halo: "bg-[#f9ab00]/22 border-[#f9ab00]/45",
+      badge: "bg-[#ea8600] text-white shadow-[0_2px_8px_rgba(234,134,0,0.45)]",
       pill: "bg-orange-500/15 text-orange-600 dark:text-orange-400 border-orange-500/30",
     };
   }
   return {
-    halo: "bg-rose-500/20 border-rose-500/35",
-    badge: "bg-rose-500 text-white shadow-rose-500/30",
+    halo: "bg-[#d93025]/20 border-[#d93025]/40",
+    badge: "bg-[#d93025] text-white shadow-[0_2px_8px_rgba(217,48,37,0.45)]",
     pill: "bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30",
   };
 }
@@ -111,6 +129,7 @@ export function GmbPositionMap() {
   const [radiusKm, setRadiusKm] = useState<number>(10);
   const [isScanning, setIsScanning] = useState(false);
   const [selectedPinIndex, setSelectedPinIndex] = useState<number | null>(null);
+  const [mapStyle, setMapStyle] = useState<"roadmap" | "satellite">("roadmap");
   const [zoomOffset, setZoomOffset] = useState<number>(0);
   const [panOffset, setPanOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [dragState, setDragState] = useState<{
@@ -317,14 +336,15 @@ export function GmbPositionMap() {
   const baseZoom = defaultZoomForRadius(radiusKm, mapCenterLat);
   const zoom = Math.max(6, Math.min(16, baseZoom + zoomOffset));
 
-  const mapWidth = 900;
-  const mapHeight = 600;
+  const mapWidth = 1280;
+  const mapHeight = 680;
   const businessWorld = latLngToWorldPx(mapCenterLat, mapCenterLng, zoom);
   const viewCenterX = businessWorld.x - panOffset.x;
   const viewCenterY = businessWorld.y - panOffset.y;
 
-  // True geographic pixel radius of the round coverage circle
+  // True geographic pixel radius of the round coverage circle + Google-style scale ruler
   const circleRadiusPx = kmToPixels(radiusKm, mapCenterLat, zoom);
+  const scaleBar = computeGoogleScaleBar(mapCenterLat, zoom);
   const businessScreenX = businessWorld.x - (viewCenterX - mapWidth / 2);
   const businessScreenY = businessWorld.y - (viewCenterY - mapHeight / 2);
 
@@ -346,6 +366,7 @@ export function GmbPositionMap() {
     const startY = Math.floor((viewCenterY - mapHeight / 2) / 256) - 1;
     const endY = Math.floor((viewCenterY + mapHeight / 2) / 256) + 1;
     const maxTile = Math.pow(2, zoom);
+    const lyrs = mapStyle === "satellite" ? "y" : "m";
     const list: Array<{
       key: string;
       url: string;
@@ -358,9 +379,10 @@ export function GmbPositionMap() {
       for (let ty = startY; ty <= endY; ty++) {
         if (ty < 0 || ty >= maxTile) continue;
         const wrappedX = ((tx % maxTile) + maxTile) % maxTile;
+        const shard = Math.abs(wrappedX + ty) % 4;
         list.push({
-          key: `${zoom}-${tx}-${ty}`,
-          url: `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${zoom}/${ty}/${wrappedX}`,
+          key: `${mapStyle}-${zoom}-${tx}-${ty}`,
+          url: `https://mt${shard}.google.com/vt/lyrs=${lyrs}&x=${wrappedX}&y=${ty}&z=${zoom}&hl=en&scale=2`,
           fallbackUrl: `https://tile.openstreetmap.org/${zoom}/${wrappedX}/${ty}.png`,
           left: tx * 256 - (viewCenterX - mapWidth / 2),
           top: ty * 256 - (viewCenterY - mapHeight / 2),
@@ -368,7 +390,7 @@ export function GmbPositionMap() {
       }
     }
     return list;
-  }, [viewCenterX, viewCenterY, zoom]);
+  }, [viewCenterX, viewCenterY, zoom, mapStyle]);
 
   const displayRank =
     selectedPin !== null
@@ -797,23 +819,23 @@ export function GmbPositionMap() {
           </div>
         </div>
 
-        {/* RIGHT PANEL: Real Street Map + Interactive Radius Slider + Round Radar Circle + Pins */}
-        <div className="relative rounded-3xl border border-border/80 bg-[#e8ecef] dark:bg-slate-900 overflow-hidden shadow-xs min-h-[600px] flex flex-col">
-          {/* Floating Top Controls: Pin Count + Smooth Kilometer Slider + Zoom/Re-center */}
+        {/* RIGHT PANEL: Authentic Google Maps Style View + Interactive Radius Slider + Radar Circle + Rank Pins */}
+        <div className="relative rounded-2xl border border-border/80 bg-[#e5e3df] overflow-hidden shadow-sm min-h-[620px] flex flex-col">
+          {/* Floating Top Controls (Google Maps Crisp White Chrome) */}
           <div className="absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
             {/* Pin Density + Live Kilometer Range Slider */}
             <div className="flex flex-wrap items-center gap-2 pointer-events-auto">
-              <div className="flex items-center rounded-xl bg-card/95 backdrop-blur-md border border-border/80 p-1 shadow-md">
+              <div className="flex items-center rounded-lg bg-white text-slate-700 border border-black/10 p-0.5 shadow-[0_2px_6px_rgba(0,0,0,0.22)]">
                 {([3, 5] as const).map((size) => (
                   <button
                     key={size}
                     type="button"
                     onClick={() => setGridSize(size)}
                     className={cn(
-                      "px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all",
+                      "px-2.5 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer",
                       gridSize === size
-                        ? "bg-primary text-primary-foreground shadow-xs"
-                        : "text-muted-foreground hover:text-foreground"
+                        ? "bg-[#1a73e8] text-white shadow-xs"
+                        : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
                     )}
                   >
                     {size === 3 ? "9 pins" : "25 pins"}
@@ -822,8 +844,8 @@ export function GmbPositionMap() {
               </div>
 
               {/* Smooth Kilometer Radius Slider (1 km – 100 km) */}
-              <div className="flex items-center gap-2.5 rounded-xl bg-card/95 backdrop-blur-md border border-border/80 px-3 py-1.5 shadow-md">
-                <span className="text-[11px] font-bold text-muted-foreground whitespace-nowrap">
+              <div className="flex items-center gap-2.5 rounded-lg bg-white text-slate-800 border border-black/10 px-3 py-1.5 shadow-[0_2px_6px_rgba(0,0,0,0.22)]">
+                <span className="text-[11px] font-bold text-slate-600 whitespace-nowrap">
                   Radius
                 </span>
                 <input
@@ -838,9 +860,9 @@ export function GmbPositionMap() {
                     setPanOffset({ x: 0, y: 0 });
                   }}
                   aria-label="Coverage radius in kilometers"
-                  className="w-28 sm:w-36 h-1.5 accent-amber-500 cursor-pointer"
+                  className="w-28 sm:w-36 h-1.5 accent-[#1a73e8] cursor-pointer"
                 />
-                <span className="inline-flex items-center justify-center min-w-[54px] rounded-lg bg-amber-500 px-2 py-0.5 text-[11px] font-extrabold text-slate-950">
+                <span className="inline-flex items-center justify-center min-w-[54px] rounded-md bg-[#e8f0fe] text-[#1967d2] border border-[#1a73e8]/25 px-2 py-0.5 text-[11px] font-extrabold">
                   {radiusKm} km
                 </span>
                 {!scanMatchesCurrentControls && (
@@ -848,7 +870,7 @@ export function GmbPositionMap() {
                     type="button"
                     disabled={isScanning || !selectedKeyword}
                     onClick={() => void handleRunScan()}
-                    className="rounded-lg bg-primary px-2.5 py-0.5 text-[11px] font-bold text-primary-foreground hover:bg-primary/90 shadow-xs transition-all whitespace-nowrap"
+                    className="rounded-md bg-[#1a73e8] px-2.5 py-0.5 text-[11px] font-bold text-white hover:bg-[#1765cc] shadow-xs transition-all whitespace-nowrap cursor-pointer disabled:opacity-50"
                   >
                     Scan Now
                   </button>
@@ -856,11 +878,11 @@ export function GmbPositionMap() {
               </div>
             </div>
 
-            {/* Timestamp + Zoom & Re-center Controls */}
+            {/* Right Pill: Last Scan Timestamp + Open in Google Maps */}
             <div className="flex items-center gap-1.5 pointer-events-auto">
               {activeScan?.scannedAt && (
-                <div className="hidden xl:flex items-center gap-1.5 rounded-xl bg-card/95 backdrop-blur-md border border-border/80 px-3 py-1.5 text-[11px] font-semibold text-foreground shadow-md">
-                  <Clock className="size-3 text-primary" />
+                <div className="hidden xl:flex items-center gap-1.5 rounded-lg bg-white text-slate-700 border border-black/10 px-2.5 py-1.5 text-[11px] font-semibold shadow-[0_2px_6px_rgba(0,0,0,0.22)]">
+                  <Clock className="size-3 text-[#1a73e8]" />
                   <span>
                     {new Date(activeScan.scannedAt).toLocaleString(undefined, {
                       month: "short",
@@ -871,50 +893,31 @@ export function GmbPositionMap() {
                   </span>
                 </div>
               )}
-              <div className="flex items-center rounded-xl bg-card/95 backdrop-blur-md border border-border/80 p-1 shadow-md">
-                {(panOffset.x !== 0 || panOffset.y !== 0 || zoomOffset !== 0) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPanOffset({ x: 0, y: 0 });
-                      setZoomOffset(0);
-                    }}
-                    title="Re-center map on business"
-                    aria-label="Re-center map"
-                    className="p-1.5 rounded-lg text-primary hover:bg-muted"
-                  >
-                    <LocateFixed className="size-3.5" />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setZoomOffset((z) => Math.min(3, z + 1))}
-                  aria-label="Zoom in"
-                  className="p-1.5 rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+              {business?.mapsUri && (
+                <a
+                  href={business.mapsUri}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="hidden sm:inline-flex items-center gap-1 rounded-lg bg-white text-[#1a73e8] hover:bg-slate-50 border border-black/10 px-2.5 py-1.5 text-[11px] font-bold shadow-[0_2px_6px_rgba(0,0,0,0.22)] transition-colors"
                 >
-                  <ZoomIn className="size-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setZoomOffset((z) => Math.max(-2, z - 1))}
-                  aria-label="Zoom out"
-                  className="p-1.5 rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
-                >
-                  <ZoomOut className="size-3.5" />
-                </button>
-              </div>
+                  <MapPin className="size-3 text-[#ea4335]" />
+                  Google Maps
+                  <ExternalLink className="size-2.5 opacity-75" />
+                </a>
+              )}
             </div>
           </div>
 
-          {/* Interactive Draggable Map Canvas */}
+          {/* Interactive Draggable Google Maps Canvas */}
           <div
             className={cn(
               "relative w-full flex-1 min-h-[600px] overflow-hidden select-none touch-none",
+              mapStyle === "satellite" ? "bg-[#0e1b2a]" : "bg-[#e5e3df]",
               dragState ? "cursor-grabbing" : "cursor-grab"
             )}
             onPointerDown={(e) => {
-              // Ignore clicks starting on rank pin buttons
-              if ((e.target as HTMLElement).closest("button")) return;
+              // Ignore clicks starting on map controls or pin buttons
+              if ((e.target as HTMLElement).closest("button, a, input")) return;
               e.currentTarget.setPointerCapture(e.pointerId);
               setDragState({
                 startX: e.clientX,
@@ -941,7 +944,7 @@ export function GmbPositionMap() {
                 transform: "translate(-50%, -50%)",
               }}
             >
-              {/* Crisp Watermark-Free Street Map Tiles (ArcGIS World Street Map with OSM fallback) */}
+              {/* Crisp Native-Color Google Maps Road & Hybrid Satellite Tiles (with OSM fallback) */}
               {tiles.map((t) => (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
@@ -949,13 +952,14 @@ export function GmbPositionMap() {
                   src={t.url}
                   alt=""
                   draggable={false}
+                  referrerPolicy="no-referrer"
                   onError={(e) => {
                     const img = e.currentTarget;
                     if (img.dataset.fallbackApplied) return;
                     img.dataset.fallbackApplied = "1";
                     img.src = t.fallbackUrl;
                   }}
-                  className="absolute max-w-none pointer-events-none opacity-95 saturate-[0.78] contrast-[0.98] dark:opacity-80"
+                  className="absolute max-w-none pointer-events-none"
                   style={{
                     width: "256px",
                     height: "256px",
@@ -965,10 +969,15 @@ export function GmbPositionMap() {
                 />
               ))}
 
-              {/* True-to-Scale Round Radar Coverage Circle (resizes smoothly as you slide km!) */}
+              {/* Authentic Google Blue Coverage Radius Circle */}
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-dashed border-primary/70 bg-primary/[0.06] shadow-[0_0_0_1px_rgba(255,255,255,0.45)] transition-[width,height] duration-150"
+                className={cn(
+                  "pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-dashed transition-[width,height] duration-150",
+                  mapStyle === "satellite"
+                    ? "border-white/90 bg-[#4285f4]/20 shadow-[0_0_0_1px_rgba(0,0,0,0.35)]"
+                    : "border-[#1a73e8]/80 bg-[#1a73e8]/[0.09] shadow-[0_0_0_1px_rgba(255,255,255,0.65)]"
+                )}
                 style={{
                   left: `${businessScreenX}px`,
                   top: `${businessScreenY}px`,
@@ -978,11 +987,16 @@ export function GmbPositionMap() {
               >
                 {/* Inner Half-Radius Reference Ring */}
                 <div
-                  className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-dashed border-primary/35"
+                  className={cn(
+                    "absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-dashed",
+                    mapStyle === "satellite"
+                      ? "border-white/50"
+                      : "border-[#1a73e8]/40"
+                  )}
                   style={{ width: "52%", height: "52%" }}
                 />
                 {/* Radius Pill on Top Rim of Circle */}
-                <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-card/95 border border-primary/40 px-2.5 py-0.5 text-[10px] font-extrabold text-primary shadow-sm whitespace-nowrap">
+                <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-white border border-[#1a73e8]/35 px-2.5 py-0.5 text-[10px] font-extrabold text-[#1967d2] shadow-[0_1px_4px_rgba(0,0,0,0.2)] whitespace-nowrap">
                   {radiusKm} km radius
                 </span>
               </div>
@@ -992,27 +1006,52 @@ export function GmbPositionMap() {
                 const ptWorld = latLngToWorldPx(pt.lat, pt.lng, zoom);
                 const x = ptWorld.x - (viewCenterX - mapWidth / 2);
                 const y = ptWorld.y - (viewCenterY - mapHeight / 2);
+
+                if (pt.isCenter) {
+                  return (
+                    <div
+                      key={`preview-${pt.index}`}
+                      className="pointer-events-none absolute -translate-x-1/2 -translate-y-full z-20 flex flex-col items-center"
+                      style={{ left: `${x}px`, top: `${y + 6}px` }}
+                    >
+                      {/* Authentic Google Maps Red Teardrop Pin */}
+                      <div className="relative flex items-center justify-center">
+                        <svg
+                          viewBox="0 0 36 46"
+                          className="w-9 h-11 drop-shadow-[0_3px_5px_rgba(0,0,0,0.38)]"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M18 1C8.6 1 1 8.6 1 18c0 12.2 15.2 25.7 16.2 26.6a1.2 1.2 0 0 0 1.6 0C19.8 43.7 35 30.2 35 18 35 8.6 27.4 1 18 1z"
+                            fill="#EA4335"
+                            stroke="#B31412"
+                            strokeWidth="1.5"
+                          />
+                          <circle cx="18" cy="17.5" r="9" fill="#FFFFFF" />
+                        </svg>
+                        <Store className="size-3.5 text-[#EA4335] absolute top-[10px]" />
+                      </div>
+                      {business?.location_name && (
+                        <span className="mt-0.5 max-w-[170px] truncate rounded-md bg-white/95 px-2 py-0.5 text-[10px] font-bold text-[#c5221f] border border-black/10 shadow-[0_1px_4px_rgba(0,0,0,0.22)]">
+                          {business.location_name}
+                        </span>
+                      )}
+                    </div>
+                  );
+                }
+
                 return (
                   <div
                     key={`preview-${pt.index}`}
-                    className={cn(
-                      "pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 z-10 flex items-center justify-center rounded-full border transition-all",
-                      pt.isCenter
-                        ? "size-9 bg-primary text-primary-foreground border-white shadow-lg"
-                        : "size-6 bg-amber-500/85 text-slate-950 border-white/90 shadow-md"
-                    )}
+                    className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 z-10 flex items-center justify-center size-7 rounded-full bg-white text-[#1a73e8] border-2 border-[#1a73e8] shadow-[0_2px_6px_rgba(0,0,0,0.26)] transition-all"
                     style={{ left: `${x}px`, top: `${y}px` }}
                   >
-                    {pt.isCenter ? (
-                      <Store className="size-4" />
-                    ) : (
-                      <span className="text-[10px] font-black">?</span>
-                    )}
+                    <span className="text-[11px] font-black">?</span>
                   </div>
                 );
               })}
 
-              {/* Live Scanned Circular Geo-Grid Rank Pins (Localo Style!) */}
+              {/* Live Scanned Circular Geo-Grid Rank Pins (Google Maps + Localo Style!) */}
               {scanMatchesCurrentControls &&
                 activeScan?.pins.map((pin) => {
                   const ptWorld = latLngToWorldPx(pin.lat, pin.lng, zoom);
@@ -1033,22 +1072,22 @@ export function GmbPositionMap() {
                       }`}
                       className={cn(
                         "group absolute -translate-x-1/2 -translate-y-1/2 flex items-center justify-center rounded-full border transition-all duration-150 focus:outline-none cursor-pointer",
-                        activeScan.gridSize === 5 ? "size-12" : "size-16",
+                        activeScan.gridSize === 5 ? "size-11" : "size-15",
                         colors.halo,
                         isSelected
-                          ? "z-20 scale-115 ring-2 ring-primary shadow-xl"
+                          ? "z-20 scale-115 ring-2 ring-[#1a73e8] shadow-xl"
                           : "z-10 hover:z-20 hover:scale-105"
                       )}
                       style={{ left: `${x}px`, top: `${y}px` }}
                     >
                       <span
                         className={cn(
-                          "relative flex items-center justify-center rounded-full font-black shadow-md transition-transform",
+                          "relative flex items-center justify-center rounded-full font-black border-2 border-white transition-transform",
                           activeScan.gridSize === 5
                             ? "size-7 text-[11px]"
                             : "size-9 text-xs",
                           colors.badge,
-                          pin.isCenter && "ring-2 ring-white"
+                          pin.isCenter && "ring-2 ring-[#1a73e8] ring-offset-1"
                         )}
                       >
                         {pin.rank !== null ? pin.rank : "20+"}
@@ -1059,8 +1098,8 @@ export function GmbPositionMap() {
                             className={cn(
                               "absolute -top-2 -right-2.5 rounded-full px-1 py-0.2 text-[9px] font-extrabold leading-tight shadow-sm border border-white",
                               pin.delta > 0
-                                ? "bg-emerald-600 text-white"
-                                : "bg-rose-600 text-white"
+                                ? "bg-[#188038] text-white"
+                                : "bg-[#d93025] text-white"
                             )}
                           >
                             {pin.delta > 0 ? `+${pin.delta}` : pin.delta}
@@ -1072,15 +1111,46 @@ export function GmbPositionMap() {
                 })}
             </div>
 
-            {/* Prompt Pill at Bottom of Map when Radius Changed */}
+            {/* Bottom-Left Iconic Google Maps Layer Switcher (Map | Satellite) */}
+            <div className="absolute bottom-3 left-3 z-20 flex items-center rounded-lg bg-white border border-black/10 p-0.5 shadow-[0_2px_6px_rgba(0,0,0,0.24)]">
+              <button
+                type="button"
+                onClick={() => setMapStyle("roadmap")}
+                className={cn(
+                  "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer",
+                  mapStyle === "roadmap"
+                    ? "bg-[#e8f0fe] text-[#1967d2]"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                )}
+              >
+                <MapIcon className="size-3.5" />
+                Map
+              </button>
+              <div className="w-px h-4 bg-slate-200 mx-0.5" />
+              <button
+                type="button"
+                onClick={() => setMapStyle("satellite")}
+                className={cn(
+                  "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer",
+                  mapStyle === "satellite"
+                    ? "bg-[#e8f0fe] text-[#1967d2]"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                )}
+              >
+                <Satellite className="size-3.5" />
+                Satellite
+              </button>
+            </div>
+
+            {/* Bottom-Center Scan CTA when Radius/Pin Density Changed */}
             {!scanMatchesCurrentControls && !isScanning && (
-              <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20">
+              <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20">
                 <Button
                   type="button"
                   size="sm"
                   disabled={!selectedKeyword}
                   onClick={() => void handleRunScan()}
-                  className="rounded-full h-9 px-5 text-xs font-bold bg-primary hover:bg-primary/90 text-primary-foreground shadow-xl gap-1.5"
+                  className="rounded-full h-9 px-5 text-xs font-bold bg-[#1a73e8] hover:bg-[#1765cc] text-white shadow-[0_3px_10px_rgba(26,115,232,0.45)] gap-1.5 cursor-pointer"
                 >
                   <Radar className="size-3.5" />
                   Check {gridSize === 3 ? "9" : "25"} Positions in {radiusKm} km Circle
@@ -1088,17 +1158,64 @@ export function GmbPositionMap() {
               </div>
             )}
 
+            {/* Bottom-Right Iconic Google Maps Controls: Re-center + Vertical Zoom Stack + Scale Bar */}
+            <div className="absolute bottom-3 right-3 z-20 flex flex-col items-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPanOffset({ x: 0, y: 0 });
+                  setZoomOffset(0);
+                }}
+                title="Re-center on your business"
+                aria-label="Re-center map on business"
+                className="size-8 rounded-lg bg-white text-slate-700 hover:text-[#1a73e8] hover:bg-slate-50 border border-black/10 shadow-[0_2px_6px_rgba(0,0,0,0.24)] flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <LocateFixed className="size-4" />
+              </button>
+
+              <div className="flex flex-col rounded-lg bg-white border border-black/10 shadow-[0_2px_6px_rgba(0,0,0,0.24)] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setZoomOffset((z) => Math.min(3, z + 1))}
+                  aria-label="Zoom in"
+                  title="Zoom in"
+                  className="size-8 flex items-center justify-center text-slate-700 hover:bg-slate-100 hover:text-slate-950 transition-colors cursor-pointer"
+                >
+                  <ZoomIn className="size-4" />
+                </button>
+                <div className="h-px w-5 mx-auto bg-slate-200" />
+                <button
+                  type="button"
+                  onClick={() => setZoomOffset((z) => Math.max(-2, z - 1))}
+                  aria-label="Zoom out"
+                  title="Zoom out"
+                  className="size-8 flex items-center justify-center text-slate-700 hover:bg-slate-100 hover:text-slate-950 transition-colors cursor-pointer"
+                >
+                  <ZoomOut className="size-4" />
+                </button>
+              </div>
+
+              {/* Google Maps Style Scale Ruler */}
+              <div className="flex items-center gap-1.5 rounded bg-white/85 backdrop-blur-xs px-2 py-0.5 text-[10px] font-semibold text-slate-700 shadow-xs border border-black/5">
+                <span>{scaleBar.label}</span>
+                <span
+                  className="inline-block h-1.5 border-b-2 border-x-2 border-slate-700"
+                  style={{ width: `${scaleBar.widthPx}px` }}
+                />
+              </div>
+            </div>
+
             {/* Scanning Overlay */}
             {isScanning && (
-              <div className="absolute inset-0 z-30 bg-background/60 backdrop-blur-xs flex items-center justify-center">
-                <div className="rounded-2xl bg-card border border-border p-5 shadow-2xl flex flex-col items-center gap-2.5 max-w-xs text-center">
-                  <Radar className="size-8 text-primary animate-spin" />
-                  <p className="text-sm font-bold text-foreground">
+              <div className="absolute inset-0 z-30 bg-slate-950/35 backdrop-blur-[2px] flex items-center justify-center">
+                <div className="rounded-2xl bg-white text-slate-900 border border-black/10 p-5 shadow-2xl flex flex-col items-center gap-2.5 max-w-xs text-center">
+                  <Radar className="size-8 text-[#1a73e8] animate-spin" />
+                  <p className="text-sm font-bold">
                     Checking Live Google Maps Positions...
                   </p>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-xs text-slate-600">
                     Scanning {gridSize * gridSize} circular points across {radiusKm} km for{" "}
-                    <strong className="text-foreground">&quot;{selectedKeyword}&quot;</strong>.
+                    <strong className="text-slate-900">&quot;{selectedKeyword}&quot;</strong>.
                   </p>
                 </div>
               </div>
@@ -1109,17 +1226,17 @@ export function GmbPositionMap() {
           <div className="z-20 flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-card/95 backdrop-blur-md border-t border-border/70 text-[11px]">
             <div className="flex flex-wrap items-center gap-3">
               <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
-                <span className="size-2.5 rounded-full bg-emerald-500" /> 1–3 Top Pack
+                <span className="size-2.5 rounded-full bg-[#188038]" /> 1–3 Top Pack
               </span>
               <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
-                <span className="size-2.5 rounded-full bg-orange-500" /> 4–10 Good
+                <span className="size-2.5 rounded-full bg-[#ea8600]" /> 4–10 Good
               </span>
               <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
-                <span className="size-2.5 rounded-full bg-rose-500" /> 11–20 / 20+ Low
+                <span className="size-2.5 rounded-full bg-[#d93025]" /> 11–20 / 20+ Low
               </span>
             </div>
             <span className="text-[10px] text-muted-foreground flex items-center gap-1">
-              <AlertCircle className="size-3" /> Drag map to slide • Slide km bar to resize circle • Click any pin for competitors
+              <Layers className="size-3" /> Drag map • Switch Map / Satellite • Slide km bar • Click any pin
             </span>
           </div>
         </div>
