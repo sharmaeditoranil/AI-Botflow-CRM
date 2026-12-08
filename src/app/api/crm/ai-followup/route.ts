@@ -187,67 +187,88 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
-      // Recent chat, so the follow-up continues the conversation in the
-      // customer's own language instead of defaulting to English.
+      // Read the full conversation top-to-bottom (up to 50 messages, oldest first)
+      // so the AI understands the complete context and mirrors the customer's language.
       let recent: { role: string; content: string }[] = [];
       if (convId) {
         try {
-          recent = await buildConversationContext(adminDb, convId, 12);
+          recent = await buildConversationContext(adminDb, convId, 50);
         } catch (ctxErr) {
           console.warn('[ai-followup] could not load conversation context:', ctxErr);
         }
       }
       const customerTexts = recent.filter((m) => m.role === 'user').map((m) => m.content);
       const transcript = recent
-        .map((m) => `${m.role === 'user' ? 'Customer' : 'Business'}: ${m.content.slice(0, 300)}`)
+        .map((m) => `${m.role === 'user' ? 'Customer' : 'Business'}: ${m.content.slice(0, 250)}`)
         .join('\n');
 
-      // Personalized AI follow-up message formulation using Admin Master AI key
+      // Current IST time-of-day so morning follow-ups naturally say Good Morning
+      const istHour = Number(
+        new Intl.DateTimeFormat('en-IN', {
+          timeZone: 'Asia/Kolkata',
+          hour: 'numeric',
+          hour12: false,
+        }).format(now),
+      );
+      const isMorning = istHour >= 5 && istHour < 12;
+      const timeOfDayLabel = isMorning
+        ? 'Morning (5 AM – 12 PM IST)'
+        : istHour >= 12 && istHour < 17
+          ? 'Afternoon (12 PM – 5 PM IST)'
+          : istHour >= 17 && istHour < 22
+            ? 'Evening (5 PM – 10 PM IST)'
+            : 'Night';
+
+      // Personalized, ultra-short human-like AI follow-up using Admin Master AI key
       let followUpText = '';
       try {
-        const aiPrompt = `Write a polite, engaging, personalized WhatsApp follow-up message for a business lead.
+        const aiPrompt = `Read the ENTIRE WhatsApp chat below from top to bottom, then write ONE ultra-short, natural human follow-up message.
+
+Current Time (IST): ${timeOfDayLabel}
 Customer Name: ${customerName}
-Lead Title: ${deal.title}
-Context: ${memory || 'General inquiry'}
-Deal Value: ₹${deal.value || 0}
-Special Instruction: ${instructions || 'Follow up politely and ask if they need assistance or want to proceed'}
-${deal.ai_followup_at ? `Timing: the customer asked to be contacted at ${formatFollowupMoment(new Date(deal.ai_followup_at))} (now). Refer naturally to what they said they would do then.\n` : ''}
-Recent conversation (oldest first):
+Context / Memory: ${memory || 'General inquiry'}
+${instructions ? `Note: ${instructions}\n` : ''}${deal.ai_followup_at ? `Requested timing: customer asked to be contacted at ${formatFollowupMoment(new Date(deal.ai_followup_at))} (now).\n` : ''}
+Full conversation (oldest to newest):
 ${transcript || '(no messages yet)'}
 
 Language: ${LANGUAGE_MIRROR_RULE}
 
-Keep it concise (2-3 sentences max), warm, professional, with appropriate emojis. Do not include placeholders. Reply with the message text only.`;
+STRICT RULES:
+1. Sound 100% like a real human texting casually on WhatsApp — NEVER like a bot, salesperson, or customer-support template.
+2. ULTRA-SHORT ONLY: Write ONLY 1 short line (2 to 10 words maximum). NEVER write 2+ sentences or long paragraphs.
+3. ${
+          isMorning
+            ? 'Because it is MORNING right now: start with a simple "Good morning" (or "गुड मॉर्निंग" if Devanagari). If there is a clear pending point from the chat above, add just 2–5 casual words about it (e.g. "Good morning, demo ka kya socha?" or "Good morning sir, koi update?"). If nothing specific is pending, just a simple 2–3 word greeting like "Good morning 🙏" or "Good morning sir" is perfect.'
+            : 'Greet briefly or jump straight in with 2–8 casual words tied to the last chat topic (e.g. "Hi, kal ki baat pe koi update?", "Namaste sir, baat ho sakti hai?", "Hello, kya decide hua?").'
+        }
+4. NEVER use robotic filler like "Hope you're having a great day", "Just following up regarding your inquiry", "Please let us know if you have any questions", or "We're here to help".
+5. Use at most 0 or 1 subtle emoji (like 🙏). No quotes, no placeholders. Output ONLY the WhatsApp message text.`;
 
-        followUpText = await generateWithAdminAi(aiPrompt, {
+        const rawAi = await generateWithAdminAi(aiPrompt, {
           systemPrompt:
-            "You are an intelligent business WhatsApp follow-up assistant. You always write in the customer's own language and script.",
-          maxTokens: 200,
+            "You are a real human business owner sending a quick, casual 1-line WhatsApp text. Always mirror the customer's exact language and script. Maximum 1 short line (2-10 words).",
+          maxTokens: 55,
         });
+
+        // Clean accidental quotes or multi-line padding
+        if (rawAi) {
+          followUpText = rawAi
+            .trim()
+            .replace(/^["'“”]+|["'“”]+$/g, '')
+            .split(/\r?\n/)[0]
+            .trim();
+        }
       } catch (aiErr) {
         console.warn('[ai-followup] generateWithAdminAi notice, using smart fallback:', aiErr);
       }
 
       if (!followUpText) {
-        // No AI available: pick the fallback language from the script the
-        // customer writes in (Devanagari → Hindi), else the Hinglish/English set.
+        // Ultra-short human fallback matching script & time of day
         const hindi = detectScript(customerTexts) === 'devanagari';
-        if (instructions) {
-          followUpText = hindi
-            ? `नमस्ते ${customerName}! 🙏 ${instructions} के बारे में जानकारी के लिए संपर्क कर रहे हैं। कोई भी सवाल हो तो बताइए!`
-            : `Namaste ${customerName}! 🙏 Just checking in regarding ${instructions}. Please let us know if you have any questions!`;
-        } else if (memory.toLowerCase().includes('fee') || memory.toLowerCase().includes('price') || memory.toLowerCase().includes('cost')) {
-          followUpText = hindi
-            ? `नमस्ते ${customerName}! 👋 कीमत के बारे में हमारी पिछली बात पर फॉलो-अप कर रहे हैं। इस हफ्ते एक खास ऑफर है — क्या आप जानना चाहेंगे?`
-            : `Hi ${customerName}! 👋 Following up on our previous discussion about pricing. We have an exclusive offer valid this week — would you like to explore?`;
-        } else if (memory.toLowerCase().includes('demo') || memory.toLowerCase().includes('trial')) {
-          followUpText = hindi
-            ? `नमस्ते ${customerName}! 🙏 क्या आप आज 5 मिनट का एक छोटा डेमो देखना चाहेंगे? अपना सुविधाजनक समय बताइए!`
-            : `Namaste ${customerName}! 🙏 Just checking if you would like a quick 5-minute walkthrough of our features today. Let us know what time suits you!`;
+        if (isMorning) {
+          followUpText = hindi ? 'गुड मॉर्निंग 🙏' : 'Good morning 🙏';
         } else {
-          followUpText = hindi
-            ? `नमस्ते ${customerName}! 🙏 आशा है आपका दिन अच्छा जा रहा है। आपकी पूछताछ के बारे में फॉलो-अप कर रहे हैं — कोई सवाल हो तो हम मदद के लिए यहाँ हैं!`
-            : `Namaste ${customerName}! 🙏 Hope you're having a great day. Just following up regarding your inquiry to see if you have any questions. We're here to help!`;
+          followUpText = hindi ? 'नमस्ते जी, कोई अपडेट?' : 'Hi, koi update?';
         }
       }
 
