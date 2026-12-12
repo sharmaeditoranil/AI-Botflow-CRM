@@ -272,10 +272,14 @@ class MainActivity : AppCompatActivity() {
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.databaseEnabled = true
+        // Fixed-size page: no pinch/double-tap zoom, no font scaling, no
+        // overview shrink — keyboard open/close must never change page scale.
         settings.useWideViewPort = true
-        settings.loadWithOverviewMode = true
+        settings.loadWithOverviewMode = false
         settings.setSupportZoom(false)
+        settings.builtInZoomControls = false
         settings.displayZoomControls = false
+        settings.textZoom = 100
         settings.mediaPlaybackRequiresUserGesture = false
         settings.allowFileAccess = true
         settings.allowContentAccess = true
@@ -285,7 +289,7 @@ class MainActivity : AppCompatActivity() {
 
         // Append custom app identifier to User-Agent
         val defaultUserAgent = settings.userAgentString
-        settings.userAgentString = "$defaultUserAgent AIBotflowCRM/1.1.0 (Android)"
+        settings.userAgentString = "$defaultUserAgent AIBotflowCRM/1.1.1 (Android)"
 
         // Enable cookies
         val cookieManager = CookieManager.getInstance()
@@ -316,6 +320,14 @@ class MainActivity : AppCompatActivity() {
                     true
                 } catch (e: Exception) {
                     false
+                }
+            }
+
+            // If the WebView ever scales anyway (keyboard / focus), snap back to 1x.
+            override fun onScaleChanged(view: WebView?, oldScale: Float, newScale: Float) {
+                super.onScaleChanged(view, oldScale, newScale)
+                if (view != null && Math.abs(newScale - oldScale) > 0.01f) {
+                    view.post { view.zoomBy(oldScale / newScale) }
                 }
             }
 

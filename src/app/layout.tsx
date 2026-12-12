@@ -105,6 +105,15 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   themeColor: "#f0f2f5",
   colorScheme: "dark light",
+  // Lock the page scale: tapping an input / opening the keyboard must never
+  // zoom the window (the Send button used to slide off-screen).
+  width: "device-width",
+  initialScale: 1,
+  minimumScale: 1,
+  maximumScale: 1,
+  userScalable: false,
+  viewportFit: "cover",
+  interactiveWidget: "resizes-content",
 };
 
 const jsonLd = {

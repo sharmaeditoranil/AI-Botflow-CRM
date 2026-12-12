@@ -258,6 +258,27 @@ html[data-theme="rose"] {
   }
   html {
     @apply font-sans;
+    /* Never let the browser/WebView auto-inflate text or zoom the page. */
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  /* Mobile: inputs under 16px make Android/iOS zoom the whole window on
+     focus (and it never zooms back out). Force 16px + disable double-tap zoom. */
+  @media (max-width: 1023px) {
+    input,
+    textarea,
+    select,
+    [contenteditable="true"] {
+      font-size: 16px !important;
+    }
+    button,
+    a,
+    input,
+    textarea,
+    select,
+    label {
+      touch-action: manipulation;
+    }
   }
   /* Utility: smoothly scrollable containers inside WebView */
   .mobile-scroll {
