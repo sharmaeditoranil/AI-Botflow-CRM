@@ -10,6 +10,7 @@ import { useWhatsAppNumbers, numberName, type WhatsAppNumberSummary } from '@/ho
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
+import { clearInboxCache } from '@/components/inbox/conversation-list';
 import { SettingsPanelHead } from './settings-panel-head';
 import { WhatsAppConfig } from './whatsapp-config';
 import { WhatsAppWebScanner } from './whatsapp-web-scanner';
@@ -64,13 +65,15 @@ export function WhatsAppNumbers() {
   }
 
   async function remove(n: WhatsAppNumberSummary) {
-    if (!confirm(t('removeConfirm', { name: numberName(n) }))) return;
+    const isWeb = n.waba_id === 'waha';
+    if (!confirm(t(isWeb ? 'removeWebConfirm' : 'removeConfirm', { name: numberName(n) }))) return;
     setBusyId(n.id);
     try {
       const res = await fetch(`/api/whatsapp/config?number_id=${encodeURIComponent(n.id)}`, {
         method: 'DELETE',
       });
       if (!res.ok) throw new Error((await res.json()).error);
+      if (isWeb) clearInboxCache();
       if (selected === n.id) setSelected(null);
       await refresh();
       toast.success(t('removed', { name: numberName(n) }));

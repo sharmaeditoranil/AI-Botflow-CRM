@@ -21,6 +21,9 @@ import {
   phoneNumberBelongsToWaba,
 } from '@/lib/whatsapp/waba-pairing'
 import { encrypt, decrypt } from '@/lib/whatsapp/encryption'
+import { requireRole, toErrorResponse } from '@/lib/auth/account'
+import { deleteNumberHistory } from '@/lib/conversations/delete-number-history'
+import { logoutWahaSession } from '@/lib/waha/client'
 import {
   getWhatsAppNumberById,
   getWhatsAppNumberLimit,
@@ -739,11 +742,12 @@ export async function DELETE(request: Request) {
       )
     }
 
-    const numbers = await listWhatsAppNumbers<{ id: string; is_default: boolean }>(
-      supabase,
-      accountId,
-      'id, is_default'
-    )
+    const numbers = await listWhatsAppNumbers<{
+      id: string
+      is_default: boolean
+      waba_id: string | null
+      phone_number_id: string
+    }>(supabase, accountId, 'id, is_default, waba_id, phone_number_id')
     const requested = new URL(request.url).searchParams.get('number_id')
     const target = requested
       ? numbers.find((n) => n.id === requested)
@@ -760,6 +764,28 @@ export async function DELETE(request: Request) {
         },
         { status: requested ? 404 : 400 }
       )
+    }
+
+    // A WhatsApp Web number takes its chats with it. This must run before
+    // the row goes: deleting it nulls conversations.whatsapp_config_id and
+    // the chats could no longer be told apart. Admin-only, as it can't be
+    // undone (the row delete below is RLS-gated to admins as well).
+    if (target.waba_id === 'waha') {
+      try {
+        await requireRole('admin')
+      } catch (err) {
+        return toErrorResponse(err)
+      }
+      await logoutWahaSession(target.phone_number_id)
+      try {
+        await deleteNumberHistory(supabaseAdmin(), accountId, target.id)
+      } catch (err) {
+        console.error('Error deleting WhatsApp Web chats:', err)
+        return NextResponse.json(
+          { error: 'Could not delete this number\'s chats. Please try again.' },
+          { status: 500 }
+        )
+      }
     }
 
     const { error: deleteError } = await supabase

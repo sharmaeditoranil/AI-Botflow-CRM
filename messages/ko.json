@@ -2127,7 +2127,8 @@
       "removed": "{name} removed. Its chats stay in your inbox.",
       "removeConfirm": "Remove {name}? Its chats stay in your inbox, but you won't be able to send from this number until you connect it again.",
       "actionFailed": "Something went wrong. Please try again.",
-      "addName": "Add a name (e.g. Sales)"
+      "addName": "Add a name (e.g. Sales)",
+      "removeWebConfirm": "{name}을(를) 제거하고 모든 채팅과 메시지를 영구 삭제할까요? 되돌릴 수 없습니다. 연락처와 딜은 유지됩니다."
     }
   },
   "ForgotPasswordPage": {

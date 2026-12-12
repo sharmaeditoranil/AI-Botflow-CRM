@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/use-auth';
+import { clearInboxCache } from '@/components/inbox/conversation-list';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -84,6 +85,7 @@ export function WhatsAppConfig({
   onRemoved,
 }: WhatsAppConfigProps = {}) {
   const t = useTranslations('Settings.whatsapp');
+  const tNumbers = useTranslations('Settings.whatsappNumbers');
   const supabase = createClient();
   // After multi-user, whatsapp_config is one-row-per-account, not
   // one-row-per-user. We pull `accountId` straight off the auth
@@ -486,7 +488,15 @@ export function WhatsAppConfig({
   }
 
   async function handleReset() {
-    if (!confirm(t('resetConfirm'))) {
+    // Removing a WhatsApp Web number deletes its chats as well.
+    const isWeb = config?.waba_id === 'waha';
+    if (
+      !confirm(
+        isWeb
+          ? tNumbers('removeWebConfirm', { name: config?.label || config?.display_phone_number || 'WhatsApp Web' })
+          : t('resetConfirm'),
+      )
+    ) {
       return;
     }
 
@@ -503,6 +513,7 @@ export function WhatsAppConfig({
         return;
       }
 
+      if (isWeb) clearInboxCache();
       toast.success(t('resetDone'));
       setConfig(null);
       setPhoneNumberId('');

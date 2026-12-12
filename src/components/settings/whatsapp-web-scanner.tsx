@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { WhatsAppIcon } from '@/components/icons/social-icons';
 import { cn } from '@/lib/utils';
+import { clearInboxCache } from '@/components/inbox/conversation-list';
 
 interface SessionData {
   connected: boolean;
@@ -130,8 +131,10 @@ export function WhatsAppWebScanner({ onNumberChanged }: WhatsAppWebScannerProps)
         toast.error('WhatsApp Web could not restart. Please try again in a minute.');
       } else if (json.status === 'WORKING') {
         toast.success('WhatsApp Web is connected.');
-      } else {
+      } else if (json.status === 'SCAN_QR_CODE') {
         toast.info('QR Code generated. Scan with your phone.');
+      } else {
+        toast.info('Still starting WhatsApp Web — the QR code will appear here shortly.');
       }
     } catch (err: any) {
       toast.error(err.message || 'Error generating QR code');
@@ -140,12 +143,24 @@ export function WhatsAppWebScanner({ onNumberChanged }: WhatsAppWebScannerProps)
     }
   };
 
-  const handleDisconnect = async () => {
-    if (!confirm('Are you sure you want to disconnect this WhatsApp Web session?')) return;
+  // Disconnect removes the number's chats too; Cancel (QR screen) must not.
+  const endSession = async (deleteHistory: boolean) => {
+    if (
+      !confirm(
+        deleteHistory
+          ? 'Disconnect this WhatsApp Web number and permanently delete ALL its chats and messages from the Inbox?\n\nThis cannot be undone. Contacts and deals are kept.'
+          : 'Cancel linking WhatsApp Web? Your existing chats are kept.',
+      )
+    )
+      return;
     setDisconnecting(true);
     try {
-      const res = await fetch('/api/waha/session', { method: 'DELETE' });
-      if (!res.ok) throw new Error('Failed to disconnect');
+      const res = await fetch(`/api/waha/session${deleteHistory ? '?delete_history=1' : ''}`, {
+        method: 'DELETE',
+      });
+      const json = await res.json().catch(() => ({}));
+      if (deleteHistory) clearInboxCache();
+      if (!res.ok) throw new Error(json.error || 'Failed to disconnect');
 
       setScannerOpen(false);
       if (pollTimerRef.current) {
@@ -155,7 +170,11 @@ export function WhatsAppWebScanner({ onNumberChanged }: WhatsAppWebScannerProps)
 
       await checkStatus();
       onNumberChanged?.();
-      toast.success('WhatsApp Web disconnected');
+      toast.success(
+        deleteHistory
+          ? `WhatsApp Web disconnected. ${json.deletedChats ?? 0} chats deleted.`
+          : 'WhatsApp Web linking cancelled',
+      );
     } catch (err: any) {
       toast.error(err.message || 'Error disconnecting');
     } finally {
@@ -216,7 +235,7 @@ export function WhatsAppWebScanner({ onNumberChanged }: WhatsAppWebScannerProps)
               <Button
                 variant="outline"
                 size="sm"
-                onClick={handleDisconnect}
+                onClick={() => endSession(true)}
                 disabled={disconnecting}
                 className="text-destructive hover:bg-destructive/10 hover:text-destructive border-destructive/30 text-xs h-8"
               >
@@ -357,7 +376,7 @@ export function WhatsAppWebScanner({ onNumberChanged }: WhatsAppWebScannerProps)
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={handleDisconnect}
+                  onClick={() => endSession(false)}
                   disabled={disconnecting}
                   className="text-xs h-8 text-muted-foreground"
                 >

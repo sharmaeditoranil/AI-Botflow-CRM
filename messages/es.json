@@ -2127,7 +2127,8 @@
       "removed": "{name} removed. Its chats stay in your inbox.",
       "removeConfirm": "Remove {name}? Its chats stay in your inbox, but you won't be able to send from this number until you connect it again.",
       "actionFailed": "Something went wrong. Please try again.",
-      "addName": "Add a name (e.g. Sales)"
+      "addName": "Add a name (e.g. Sales)",
+      "removeWebConfirm": "¿Quitar {name} y eliminar definitivamente TODOS sus chats y mensajes? No se puede deshacer. Los contactos y tratos se conservan."
     }
   },
   "ForgotPasswordPage": {

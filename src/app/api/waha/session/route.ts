@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { getCurrentAccount, toErrorResponse } from '@/lib/auth/account';
+import { getCurrentAccount, requireRole, toErrorResponse } from '@/lib/auth/account';
+import { deleteNumberHistory } from '@/lib/conversations/delete-number-history';
 import { supabaseAdmin } from '@/lib/automations/admin-client';
 import { encrypt } from '@/lib/whatsapp/encryption';
 import {
@@ -113,9 +114,18 @@ export async function POST() {
   }
 }
 
-export async function DELETE() {
+/**
+ * DELETE /api/waha/session[?delete_history=1]
+ *
+ * Disconnects the account's WhatsApp Web number. With `delete_history=1`
+ * (the Disconnect button) its chats are permanently deleted too; leaving
+ * it out (Cancel on the QR screen) only drops the session.
+ */
+export async function DELETE(request: Request) {
   try {
-    const { accountId } = await getCurrentAccount();
+    const { accountId } = await requireRole('admin');
+    const deleteHistory = new URL(request.url).searchParams.get('delete_history') === '1';
+    let deletedChats = 0;
 
     const { data: config } = await supabaseAdmin()
       .from('whatsapp_config')
@@ -133,9 +143,25 @@ export async function DELETE() {
           updated_at: new Date().toISOString(),
         })
         .eq('id', config.id);
+
+      // After the session is gone, so no new message lands mid-delete.
+      if (deleteHistory) {
+        try {
+          deletedChats = await deleteNumberHistory(supabaseAdmin(), accountId, config.id);
+        } catch (err) {
+          console.error('[waha session] history delete failed:', err);
+          return NextResponse.json(
+            {
+              error:
+                'The number was disconnected, but some chats could not be deleted. Remove the number from the list below to delete the rest.',
+            },
+            { status: 500 },
+          );
+        }
+      }
     }
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, deletedChats });
   } catch (err: any) {
     return toErrorResponse(err);
   }

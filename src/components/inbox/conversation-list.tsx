@@ -63,6 +63,23 @@ const PAGE_BATCH_SIZE = 60;
 const SOCIAL_SYNC_COOLDOWN_MS = 3 * 60 * 1000;
 let cachedUserId: string | null = null;
 let cachedConversations: Conversation[] = [];
+const STORAGE_PREFIX = "wacrm:inbox:top-convs-v1:";
+
+/**
+ * Forget the cached list. Needed after chats are deleted: the inbox keeps
+ * cached rows that a reload doesn't return, so they would linger as ghosts.
+ */
+export function clearInboxCache() {
+  cachedConversations = [];
+  cachedUserId = null;
+  try {
+    Object.keys(localStorage)
+      .filter((k) => k.startsWith(STORAGE_PREFIX))
+      .forEach((k) => localStorage.removeItem(k));
+  } catch {
+    // Storage unavailable — nothing cached there.
+  }
+}
 let lastSocialSyncAt = 0;
 
 function formatWhatsAppTime(dateStr?: string) {
@@ -171,7 +188,7 @@ export function ConversationList({
     let cancelled = false;
 
     const currentUserKey = userId || "default";
-    const storageKey = `wacrm:inbox:top-convs-v1:${currentUserKey}`;
+    const storageKey = `${STORAGE_PREFIX}${currentUserKey}`;
 
     // 0. Instant 0ms hydration from memory cache or localStorage snapshot
     if (userId && cachedUserId === userId && cachedConversations.length > 0) {
