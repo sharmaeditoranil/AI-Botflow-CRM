@@ -396,3 +396,24 @@ describe('extractWebhookIdempotencyKey & isIgnorableWebhookEvent', () => {
 
 
 
+
+describe('cleanPhone / findSmartPhone — international numbers', () => {
+  it('never prepends 91 to a number that already has a country code', async () => {
+    const { cleanPhone } = await import('./incoming-trigger');
+    expect(cleanPhone('+6591234567')).toBe('+6591234567'); // Singapore, 10 digits starting 6
+    expect(cleanPhone('+1 (702) 555-1234')).toBe('+17025551234');
+    expect(cleanPhone('00447911123456')).toBe('+447911123456');
+  });
+  it('still defaults bare Indian mobiles to +91', async () => {
+    const { cleanPhone } = await import('./incoming-trigger');
+    expect(cleanPhone('9876543210')).toBe('+919876543210');
+    expect(cleanPhone('09876543210')).toBe('+919876543210');
+  });
+  it('does not default to +91 for non-INR (international) Razorpay payments', async () => {
+    const { findSmartPhone } = await import('./incoming-trigger');
+    const payload = { payload: { payment: { entity: { currency: 'USD', contact: '+6591234567' } } } };
+    expect(findSmartPhone(payload)).toBe('+6591234567');
+    const bare = { payload: { payment: { entity: { currency: 'USD', contact: '7025551234' } } } };
+    expect(findSmartPhone(bare)).toBe('+7025551234');
+  });
+});

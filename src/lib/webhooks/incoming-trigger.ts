@@ -516,24 +516,37 @@ export function extractValueByPath(payload: unknown, path: string): string | nul
  * Clean and format phone number into E.164 (+CountryCodeDigits) format.
  * Intelligently handles 10-digit Indian numbers, spaces, brackets, hyphens.
  */
-export function cleanPhone(raw: unknown): string | null {
+export function cleanPhone(
+  raw: unknown,
+  opts: { defaultIndia?: boolean } = {},
+): string | null {
   if (raw === null || raw === undefined) return null;
   const str = String(raw).trim();
   if (!str) return null;
+  const defaultIndia = opts.defaultIndia !== false;
 
   // Remove spaces, hyphens, brackets, dots
   let digits = str.replace(/[\s\-\(\)\.]/g, '');
+
+  // An explicit country code ("+65..." or "0065...") means the number is
+  // already international — NEVER prepend India's 91 to it.
+  let hasCountryCode = false;
   if (digits.startsWith('+')) {
     digits = digits.slice(1);
+    hasCountryCode = true;
+  } else if (digits.startsWith('00') && digits.length > 9) {
+    digits = digits.slice(2);
+    hasCountryCode = true;
   }
 
   // Remove single leading trunk 0 if present (e.g. 09939800780 -> 9939800780)
-  if (digits.startsWith('0') && digits.length === 11) {
+  if (!hasCountryCode && digits.startsWith('0') && digits.length === 11) {
     digits = digits.slice(1);
   }
 
-  // If 10 digits starting with 6, 7, 8, 9, default to India country code 91
-  if (/^[6-9]\d{9}$/.test(digits)) {
+  // Bare 10-digit Indian mobile (starts 6-9) -> add 91, but only when there
+  // is no explicit country code and the payment/lead is not international.
+  if (defaultIndia && !hasCountryCode && /^[6-9]\d{9}$/.test(digits)) {
     digits = `91${digits}`;
   }
 
@@ -549,14 +562,32 @@ export function cleanPhone(raw: unknown): string | null {
  * Smart recipient phone extraction for ANY external website, form, or webhook.
  * Checks configured path, common field names, nested objects, and regex scanning.
  */
+/**
+ * True when a payload describes a non-Indian payment (e.g. Razorpay
+ * international payment: currency != INR, or `international: true`).
+ * Used to stop defaulting bare numbers to +91.
+ */
+export function isInternationalPayload(payload: unknown): boolean {
+  try {
+    const flat = JSON.stringify(payload) || '';
+    if (/"international"\s*:\s*true/i.test(flat)) return true;
+    const m = flat.match(/"currency"\s*:\s*"([A-Za-z]{3})"/);
+    if (m && m[1].toUpperCase() !== 'INR') return true;
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
 export function findSmartPhone(payload: unknown, configuredPath?: string | null): string | null {
   if (!payload || typeof payload !== 'object') return null;
+  const phoneOpts = { defaultIndia: !isInternationalPayload(payload) };
 
   // 1. Try configured path first
   if (configuredPath) {
     const val = extractValueByPath(payload, configuredPath);
     if (val) {
-      const cleaned = cleanPhone(val);
+      const cleaned = cleanPhone(val, phoneOpts);
       if (cleaned) return cleaned;
     }
   }
@@ -590,7 +621,7 @@ export function findSmartPhone(payload: unknown, configuredPath?: string | null)
   for (const key of commonPhoneKeys) {
     const val = extractValueByPath(payload, key);
     if (val) {
-      const cleaned = cleanPhone(val);
+      const cleaned = cleanPhone(val, phoneOpts);
       if (cleaned) return cleaned;
     }
   }
@@ -615,7 +646,7 @@ export function findSmartPhone(payload: unknown, configuredPath?: string | null)
     for (const key of ['phone', 'mobile', 'whatsapp', 'phone_number', 'contact', 'number', 'notes.phone', 'notes.contact']) {
       const val = extractValueByPath(payload, `${prefix}.${key}`);
       if (val) {
-        const cleaned = cleanPhone(val);
+        const cleaned = cleanPhone(val, phoneOpts);
         if (cleaned) return cleaned;
       }
     }
@@ -625,7 +656,7 @@ export function findSmartPhone(payload: unknown, configuredPath?: string | null)
   const record = payload as Record<string, unknown>;
   for (const [, v] of Object.entries(record)) {
     if (typeof v === 'string' || typeof v === 'number') {
-      const cleaned = cleanPhone(v);
+      const cleaned = cleanPhone(v, phoneOpts);
       if (cleaned) return cleaned;
     }
   }

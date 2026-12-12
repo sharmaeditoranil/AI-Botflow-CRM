@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import Link from "next/link";
 import type { Deal, PipelineStage } from "@/types";
 import { Calendar, Check, X, MessageSquare, Bot, Clock, Phone } from "lucide-react";
@@ -35,7 +36,7 @@ function initials(name?: string, fallback?: string) {
   return source.charAt(0).toUpperCase();
 }
 
-export function DealCard({ deal, stage, onEdit, isOverlay }: DealCardProps) {
+function DealCardImpl({ deal, stage, onEdit, isOverlay }: DealCardProps) {
   const t = useTranslations("Pipelines.card");
   const tp = useTranslations("Pipelines.payments");
   const payment = summarizePayments(deal.value, Number(deal.amount_paid) || 0);
@@ -322,3 +323,7 @@ export function DealCard({ deal, stage, onEdit, isOverlay }: DealCardProps) {
     </button>
   );
 }
+
+// Memoised so one deal changing does not re-render (and re-parse the notes
+// of) every other card on the board.
+export const DealCard = memo(DealCardImpl);

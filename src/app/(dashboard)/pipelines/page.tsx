@@ -266,28 +266,46 @@ export default function PipelinesPage() {
     [supabase],
   );
 
+  const DEAL_SELECT =
+    "*, contact:contacts(id, name, phone, email, company, avatar_url, lead_status, lead_score, is_opted_out, wa_user_id, contact_tags(tags(id, name, color))), assignee:profiles!deals_assigned_to_fkey(id, user_id, full_name, avatar_url)";
+
+  const shapeDeals = (rows: any[]): Deal[] =>
+    rows.map((d: any) => {
+      if (d.contact && d.contact.contact_tags) {
+        d.contact.tags = d.contact.contact_tags
+          .map((ct: any) => ct.tags)
+          .filter(Boolean);
+      }
+      return d as Deal;
+    });
+
+  // Pages of deals, newest-updated first. `onBatch` receives everything
+  // loaded so far, so the board paints after the FIRST small page instead of
+  // waiting for every deal (a big pipeline is several MB of rows).
   const loadDeals = useCallback(
-    async (pipelineId: string) => {
-      // Page past PostgREST's 1,000-row cap so big pipelines show every deal.
-      const data = await fetchAllRows<any>((from, to) =>
-        supabase
+    async (
+      pipelineId: string,
+      onBatch?: (all: Deal[], done: boolean) => void,
+    ): Promise<Deal[]> => {
+      const PAGE = 250;
+      const all: Deal[] = [];
+      for (let from = 0; ; from += PAGE) {
+        const { data, error } = await supabase
           .from("deals")
-          .select("*, contact:contacts(*, contact_tags(tags(*))), assignee:profiles!deals_assigned_to_fkey(*)")
+          .select(DEAL_SELECT)
           .eq("pipeline_id", pipelineId)
           .order("updated_at", { ascending: false, nullsFirst: false })
           .order("created_at", { ascending: false })
           .order("id", { ascending: false })
-          .range(from, to),
-      ).catch(() => [] as any[]);
-      const deals = data.map((d: any) => {
-        if (d.contact && d.contact.contact_tags) {
-          d.contact.tags = d.contact.contact_tags
-            .map((ct: any) => ct.tags)
-            .filter(Boolean);
-        }
-        return d as Deal;
-      });
-      return deals;
+          .range(from, from + PAGE - 1);
+        if (error) break;
+        const batch = shapeDeals(data ?? []);
+        all.push(...batch);
+        const done = batch.length < PAGE;
+        onBatch?.([...all], done);
+        if (done) break;
+      }
+      return all;
     },
     [supabase],
   );
@@ -366,13 +384,16 @@ export default function PipelinesPage() {
     }
     let cancelled = false;
     (async () => {
-      const [s, d] = await Promise.all([
-        loadStages(selectedPipelineId),
-        loadDeals(selectedPipelineId),
-      ]);
+      const stagesPromise = loadStages(selectedPipelineId);
+      let stagesSet = false;
+      const s = await stagesPromise;
       if (cancelled) return;
       setStages(s);
-      setDeals(d);
+      stagesSet = true;
+      await loadDeals(selectedPipelineId, (all) => {
+        if (cancelled || !stagesSet) return;
+        setDeals(all);
+      });
     })();
     return () => {
       cancelled = true;
@@ -397,9 +418,17 @@ export default function PipelinesPage() {
     setDeals(await loadDeals(selectedPipelineId));
   }, [loadDeals, selectedPipelineId]);
 
-  // Live Realtime sync so newly created/merged deals immediately appear at the top
+  // Live Realtime sync. Updates are merged into local state in place (no
+  // refetch); only inserts/deletes trigger a single debounced reload, so
+  // AI follow-ups / automations touching deals can't make the board reload
+  // constantly (the main cause of the slow pipeline page).
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     if (!selectedPipelineId) return;
+    const scheduleRefresh = () => {
+      if (refreshTimer.current) clearTimeout(refreshTimer.current);
+      refreshTimer.current = setTimeout(() => void refreshDeals(), 1500);
+    };
     const channel = supabase
       .channel(`pipeline-deals-${selectedPipelineId}`)
       .on(
@@ -410,13 +439,29 @@ export default function PipelinesPage() {
           table: "deals",
           filter: `pipeline_id=eq.${selectedPipelineId}`,
         },
-        () => {
-          void refreshDeals();
+        (payload: any) => {
+          if (payload.eventType === "UPDATE" && payload.new?.id) {
+            const { contact: _c, assignee: _a, ...fields } = payload.new;
+            setDeals((prev) => {
+              const idx = prev.findIndex((d) => d.id === payload.new.id);
+              if (idx === -1) return prev;
+              const next = prev.slice();
+              next[idx] = { ...prev[idx], ...fields } as Deal;
+              return next;
+            });
+            return;
+          }
+          if (payload.eventType === "DELETE" && payload.old?.id) {
+            setDeals((prev) => prev.filter((d) => d.id !== payload.old.id));
+            return;
+          }
+          scheduleRefresh();
         },
       )
       .subscribe();
 
     return () => {
+      if (refreshTimer.current) clearTimeout(refreshTimer.current);
       supabase.removeChannel(channel);
     };
   }, [supabase, selectedPipelineId, refreshDeals]);
