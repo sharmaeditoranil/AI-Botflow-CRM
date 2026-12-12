@@ -215,6 +215,9 @@ async function wahaFetch<T = any>(
 }
 
 /** Poll briefly until a (re)starting session settles on WORKING / SCAN_QR_CODE (≈3 s max). */
+/** ~10 s at 800 ms per check — how long "Scan QR" waits before treating a session as stuck. */
+const STUCK_SESSION_ATTEMPTS = 12;
+
 async function waitForWahaSession(sessionName: string, maxAttempts = 3): Promise<WahaSession | null> {
   let last: WahaSession | null = null;
   for (let i = 0; i < maxAttempts; i++) {
@@ -249,23 +252,25 @@ export async function getOrCreateWahaSession(sessionName: string): Promise<WahaS
     if (getRes.data.status === 'WORKING' || getRes.data.status === 'SCAN_QR_CODE') {
       return getRes.data;
     }
-    if (getRes.data.status === 'STARTING') {
-      return (await waitForWahaSession(sessionName)) ?? getRes.data;
-    }
-    if (getRes.data.status === 'STOPPED') {
+    // The user pressed "Scan QR": a session that can't reach WORKING or
+    // SCAN_QR_CODE within ~10 s is stuck — typically the phone removed this
+    // linked device, so WAHA loops "logging in… Connection Failure" in
+    // STARTING forever (or sits in FAILED). The saved login is dead then:
+    // drop it and create the session afresh so a new QR code is issued.
+    // (Only the 2.4 s wait used to run, which returned STARTING — no QR,
+    // and the dead login was never cleared.)
+    let current: WahaSession | null = getRes.data;
+    if (current.status === 'STOPPED') {
       await wahaFetch(`/api/sessions/${sessionName}/start`, { method: 'POST' });
-      return (await waitForWahaSession(sessionName)) ?? getRes.data;
-    }
-    if (getRes.data.status === 'FAILED') {
+    } else if (current.status === 'FAILED') {
       await wahaFetch(`/api/sessions/${sessionName}/restart`, { method: 'POST' });
-      const restarted = await waitForWahaSession(sessionName);
-      if (restarted && restarted.status !== 'FAILED') {
-        return restarted;
-      }
-      // If restart still failed, logout + delete so we recreate cleanly below
-      await wahaFetch(`/api/sessions/${sessionName}/logout`, { method: 'POST' });
-      await wahaFetch(`/api/sessions/${sessionName}`, { method: 'DELETE' });
     }
+    current = (await waitForWahaSession(sessionName, STUCK_SESSION_ATTEMPTS)) ?? current;
+    if (current && (current.status === 'WORKING' || current.status === 'SCAN_QR_CODE')) {
+      return current;
+    }
+    await wahaFetch(`/api/sessions/${sessionName}/logout`, { method: 'POST' });
+    await wahaFetch(`/api/sessions/${sessionName}`, { method: 'DELETE' });
   }
 
   // Create session with full webhook & store config
