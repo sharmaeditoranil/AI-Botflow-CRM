@@ -56,11 +56,13 @@ import {
   AlertTriangle,
   Crown,
   ArrowUpRight,
+  Tags,
 } from 'lucide-react';
 import { ContactForm } from '@/components/contacts/contact-form';
 import { ContactDetailView } from '@/components/contacts/contact-detail-view';
 import { ImportModal } from '@/components/contacts/import-modal';
 import { CustomFieldsManager } from '@/components/contacts/custom-fields-manager';
+import { BulkTagEditDialog } from '@/components/contacts/bulk-tag-edit-dialog';
 import { useCan } from '@/hooks/use-can';
 import { useAccountUsage, notifyAccountUsageUpdated } from '@/hooks/use-account-usage';
 import { GatedButton } from '@/components/ui/gated-button';
@@ -109,6 +111,7 @@ export default function ContactsPage() {
   // Bulk selection (page-scoped — only the loaded rows are selectable)
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [bulkTagEditOpen, setBulkTagEditOpen] = useState(false);
 
   // All tags for display
   const [tagsMap, setTagsMap] = useState<Record<string, Tag>>({});
@@ -461,6 +464,16 @@ export default function ContactsPage() {
           <GatedButton
             variant="outline"
             canAct={canEdit}
+            gateReason="bulk edit contact tags"
+            onClick={() => setBulkTagEditOpen(true)}
+            className="border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 font-medium shadow-sm transition-all"
+          >
+            <Tags className="size-4 mr-1" />
+            Bulk Tag Edit
+          </GatedButton>
+          <GatedButton
+            variant="outline"
+            canAct={canEdit}
             gateReason="add or import contacts"
             onClick={() => setImportOpen(true)}
             className="border-primary/40 bg-primary/10 text-primary hover:bg-primary/20 font-medium shadow-sm transition-all"
@@ -786,6 +799,17 @@ export default function ContactsPage() {
             >
               {t('clearSelection')}
             </Button>
+            <GatedButton
+              variant="outline"
+              size="sm"
+              canAct={canEdit}
+              gateReason="bulk edit contact tags"
+              onClick={() => setBulkTagEditOpen(true)}
+              className="border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20"
+            >
+              <Tags className="size-4" />
+              Bulk Edit Tags
+            </GatedButton>
             <GatedButton
               variant="destructive"
               size="sm"
@@ -1140,6 +1164,19 @@ export default function ContactsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Bulk Tag Edit Modal (Replace / Add / Remove tags across contacts) */}
+      <BulkTagEditDialog
+        open={bulkTagEditOpen}
+        onOpenChange={setBulkTagEditOpen}
+        selectedContactIds={[...selected]}
+        activeFilterTagIds={selectedTagIds}
+        onCompleted={() => {
+          setSelected(new Set());
+          void fetchTags();
+          void fetchContacts();
+        }}
+      />
     </div>
   );
 }
