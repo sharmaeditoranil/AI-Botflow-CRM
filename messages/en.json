@@ -569,7 +569,8 @@
     },
     "board": {
       "dropDealHere": "Drop a deal here",
-      "addDeal": "Add Deal"
+      "addDeal": "Add Deal",
+      "showMore": "Show more ({shown} of {total})"
     },
     "card": {
       "noContact": "No contact",

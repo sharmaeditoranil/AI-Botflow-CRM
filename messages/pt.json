@@ -594,7 +594,8 @@
     },
     "board": {
       "dropDealHere": "Solte um negócio aqui",
-      "addDeal": "Adicionar negócio"
+      "addDeal": "Adicionar negócio",
+      "showMore": "Mostrar mais ({shown} de {total})"
     },
     "card": {
       "noContact": "Sem contato",

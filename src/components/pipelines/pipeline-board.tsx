@@ -1,11 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   DndContext,
   DragOverlay,
   KeyboardSensor,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   useSensor,
   useSensors,
   useDroppable,
@@ -74,7 +75,10 @@ export function PipelineBoard({
 
   const sensors = useSensors(
     // 5px activation distance avoids clicks being interpreted as drags.
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(MouseSensor, { activationConstraint: { distance: 5 } }),
+    // Touch: press and hold to pick a card up, so a normal swipe scrolls
+    // the column (and the board) instead of dragging whatever it touches.
+    useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 8 } }),
     // Keyboard drag support: focus a card, Space to pick up, arrows to move,
     // Space to drop, Escape to cancel.
     useSensor(KeyboardSensor),
@@ -165,6 +169,17 @@ export function PipelineBoard({
         .pipeline-scroll {
           scroll-behavior: smooth;
         }
+        .pipeline-scroll :global(.stage-scroll) {
+          scrollbar-width: thin;
+          scrollbar-color: var(--border) transparent;
+        }
+        .pipeline-scroll :global(.stage-scroll::-webkit-scrollbar) {
+          width: 6px;
+        }
+        .pipeline-scroll :global(.stage-scroll::-webkit-scrollbar-thumb) {
+          background-color: var(--border);
+          border-radius: 9999px;
+        }
         /* On touch devices the peek/snap layout already signals there's
            more to swipe, so the scrollbar is hidden for a clean look.
            On desktop (mouse) the board can overflow with many stages
@@ -203,7 +218,12 @@ export function PipelineBoard({
   );
 }
 
-function StageColumn({
+/** Cards rendered per column at first, and added per scroll step. A big
+ *  pipeline has 1,000+ deals; mounting every card (each a drag source) at
+ *  once froze the page. */
+const COLUMN_PAGE = 15;
+
+const StageColumn = memo(function StageColumn({
   stage,
   deals,
   totalValue,
@@ -221,6 +241,28 @@ function StageColumn({
   const t = useTranslations("Pipelines.board");
   const { setNodeRef, isOver } = useDroppable({ id: stage.id });
 
+  // Only the first cards are mounted; more are added as the column is
+  // scrolled (or with the button below it).
+  const [limit, setLimit] = useState(COLUMN_PAGE);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const shown = deals.length > limit ? deals.slice(0, limit) : deals;
+  const hasMore = deals.length > shown.length;
+
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    const root = scrollRef.current;
+    if (!hasMore || !sentinel || !root) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setLimit((n) => n + COLUMN_PAGE);
+      },
+      { root, rootMargin: "300px" },
+    );
+    io.observe(sentinel);
+    return () => io.disconnect();
+  }, [hasMore, shown.length]);
+
   return (
     // On mobile each column is `w-[85vw]` (with a reasonable min/max)
     // so the next column's edge peeks in — a "there's more here" hint.
@@ -228,7 +270,7 @@ function StageColumn({
     // restore the flex-1 share-the-row behavior. The droppable ref is
     // on the inner messages region below — intentionally NOT here, so
     // a drag over the column header doesn't highlight the whole column.
-    <div className="flex w-[85vw] min-w-[260px] max-w-[320px] shrink-0 snap-start flex-col rounded-xl border border-border bg-card/60 p-4 lg:w-auto lg:max-w-none lg:flex-1 lg:basis-[260px] lg:shrink lg:snap-none">
+    <div className="flex max-h-[max(460px,calc(100dvh-13rem))] w-[85vw] min-w-[260px] max-w-[320px] shrink-0 snap-start flex-col rounded-xl border border-border bg-card/60 p-4 lg:w-auto lg:max-w-none lg:flex-1 lg:basis-[260px] lg:shrink lg:snap-none">
       {/* 3px colored top border — sits above the column's padding */}
       <div
         className="-mx-4 -mt-4 h-[3px] rounded-t-xl"
@@ -246,9 +288,15 @@ function StageColumn({
         {formatCurrency(totalValue, currency)}
       </p>
 
+      {/* The list scrolls inside the column, so the page (and the board's
+          horizontal scrollbar under it) stays in view however many deals
+          a stage holds. */}
       <div
-        ref={setNodeRef}
-        className={`mt-3 flex flex-1 flex-col gap-2 rounded-lg transition-all ${
+        ref={(node) => {
+          setNodeRef(node);
+          scrollRef.current = node;
+        }}
+        className={`stage-scroll mt-3 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain rounded-lg pr-1 transition-colors ${
           isOver
             ? "bg-primary/5 outline outline-2 outline-dashed outline-primary outline-offset-2"
             : ""
@@ -259,7 +307,7 @@ function StageColumn({
             {t("dropDealHere")}
           </div>
         ) : (
-          deals.map((deal) => (
+          shown.map((deal) => (
             <DraggableDealCard
               key={deal.id}
               deal={deal}
@@ -267,6 +315,17 @@ function StageColumn({
               onEdit={onEditDeal}
             />
           ))
+        )}
+        {hasMore && (
+          <div ref={sentinelRef} className="shrink-0">
+            <button
+              type="button"
+              onClick={() => setLimit((n) => n + COLUMN_PAGE)}
+              className="w-full rounded-md border border-dashed border-border py-2 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              {t("showMore", { shown: shown.length, total: deals.length })}
+            </button>
+          </div>
         )}
       </div>
 
@@ -281,9 +340,9 @@ function StageColumn({
       </Button>
     </div>
   );
-}
+});
 
-function DraggableDealCard({
+const DraggableDealCard = memo(function DraggableDealCard({
   deal,
   stage,
   onEdit,
@@ -301,9 +360,9 @@ function DraggableDealCard({
       ref={setNodeRef}
       {...listeners}
       {...attributes}
-      style={{ opacity: isDragging ? 0.3 : 1, touchAction: "none" }}
+      style={{ opacity: isDragging ? 0.3 : 1, touchAction: "manipulation" }}
     >
       <DealCard deal={deal} stage={stage} onEdit={onEdit} />
     </div>
   );
-}
+});

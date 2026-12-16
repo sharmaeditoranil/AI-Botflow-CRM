@@ -594,7 +594,8 @@
     },
     "board": {
       "dropDealHere": "여기에 딜을 놓으세요",
-      "addDeal": "딜 추가"
+      "addDeal": "딜 추가",
+      "showMore": "더 보기 ({shown}/{total})"
     },
     "card": {
       "noContact": "연락처 없음",
