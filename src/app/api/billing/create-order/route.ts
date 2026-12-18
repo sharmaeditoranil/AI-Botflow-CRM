@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { calculateGst } from '@/lib/billing/gst';
+import { PURCHASE_UNAVAILABLE_MESSAGE, isAndroidAppUserAgent } from '@/lib/native-app';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdminClient } from '@supabase/supabase-js';
 import { createRazorpayOrder, getRazorpayCredentials } from '@/lib/billing/razorpay';
@@ -12,6 +13,10 @@ function getAdminSupabase() {
 }
 
 export async function POST(req: NextRequest) {
+  // Play Store build: no purchases from inside the Android app.
+  if (isAndroidAppUserAgent(req.headers.get('user-agent'))) {
+    return NextResponse.json({ error: PURCHASE_UNAVAILABLE_MESSAGE }, { status: 403 });
+  }
   const supabase = await createClient();
   const {
     data: { user },

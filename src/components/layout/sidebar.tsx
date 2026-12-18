@@ -587,6 +587,7 @@ export function Sidebar({
                   <TooltipTrigger
                     render={
                       <Link
+                        data-store-hide
                         href="/billing"
                         aria-label="Free Trial — Upgrade"
                         className="flex h-10 w-10 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/15 text-amber-400 transition-colors hover:border-amber-500/50 hover:bg-amber-500/20"
@@ -601,6 +602,7 @@ export function Sidebar({
                 </Tooltip>
               ) : (
                 <Link
+                  data-store-hide
                   href="/billing"
                   className="flex items-center justify-between rounded-xl border border-amber-500/30 bg-gradient-to-r from-amber-500/15 to-transparent px-2.5 py-1.5 text-xs text-amber-300 transition-colors hover:border-amber-500/50"
                 >

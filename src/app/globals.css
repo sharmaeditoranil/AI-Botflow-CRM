@@ -1138,3 +1138,12 @@ span.rounded-full[style*="rgb(124, 58, 237)"] { background: var(--primary) !impo
     z-index: 99999 !important;
   }
 }
+/* Android (Play Store) app: no in-app purchase controls — see
+   src/lib/native-app.ts. `data-store-hide` is hidden inside the app;
+   `data-store-only` is shown only there. */
+html.android-app [data-store-hide] {
+  display: none !important;
+}
+html:not(.android-app) [data-store-only] {
+  display: none !important;
+}

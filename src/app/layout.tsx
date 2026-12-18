@@ -1,3 +1,4 @@
+import { NATIVE_APP_BOOT_SCRIPT } from '@/lib/native-app';
 import type { Metadata, Viewport } from "next";
 import { NextIntlClientProvider } from 'next-intl';
 import { getLocale, getMessages } from 'next-intl/server';
@@ -219,6 +220,12 @@ export default async function RootLayout({
           id="theme-boot"
           strategy="beforeInteractive"
           dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }}
+        />
+        {/* Inside the Android app: hide purchase controls (see native-app.ts). */}
+        <Script
+          id="native-app-boot"
+          strategy="beforeInteractive"
+          dangerouslySetInnerHTML={{ __html: NATIVE_APP_BOOT_SCRIPT }}
         />
         <script
           type="application/ld+json"

@@ -108,6 +108,7 @@ export function WhatsAppNumbers() {
                 </Button>
               ) : (
                 <Link
+                  data-store-hide
                   href="/upgrade"
                   className="shrink-0 text-xs font-medium text-primary hover:underline"
                 >

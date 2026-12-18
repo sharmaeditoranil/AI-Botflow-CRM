@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Wallet, Plus, AlertCircle, Loader2 } from 'lucide-react';
 import { WalletTopupModal } from './wallet-topup-modal';
+import { isAndroidApp } from '@/lib/native-app';
 import { cn } from '@/lib/utils';
 
 import type { WalletRates } from '@/lib/billing/wallet';
@@ -73,7 +74,10 @@ export function WalletPill() {
       >
         <button
           type="button"
-          onClick={() => setModalOpen(true)}
+          onClick={() => {
+            // No recharging inside the Android app (Play billing policy).
+            if (!isAndroidApp()) setModalOpen(true);
+          }}
           className="flex items-center gap-1.5 focus:outline-none"
           title={isSuperAdmin ? "Direct Meta Card Billing (Super-Admin)" : "Click to recharge WhatsApp credits"}
         >
@@ -91,6 +95,7 @@ export function WalletPill() {
 
         <button
           type="button"
+          data-store-hide
           onClick={() => setModalOpen(true)}
           aria-label="Add credits"
           className={cn(

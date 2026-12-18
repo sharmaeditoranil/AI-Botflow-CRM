@@ -172,12 +172,13 @@ export default function DashboardPage() {
                   </span>
                 )}
               </div>
-              <p className="text-xs text-muted-foreground mt-0.5">
+              <p data-store-hide className="text-xs text-muted-foreground mt-0.5">
                 Upgrade your plan to unlock unlimited broadcasts, team seats, and automated AI agents.
               </p>
             </div>
           </div>
           <Link
+            data-store-hide
             href="/billing"
             className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-sm hover:bg-primary/90 transition-all shrink-0 self-start sm:self-auto"
           >

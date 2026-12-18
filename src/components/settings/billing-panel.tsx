@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { formatLimit, isUnlimited } from '@/lib/billing/unlimited';
 import { calculateGst, formatInr, invoiceFigures } from '@/lib/billing/gst';
+import { PURCHASE_UNAVAILABLE_MESSAGE } from '@/lib/native-app';
 import { toast } from 'sonner';
 import {
   CreditCard,
@@ -413,6 +414,7 @@ export function BillingPanel() {
             )}
 
             <Button
+              data-store-hide
               onClick={() => setUpgradeModalOpen(true)}
               className="bg-primary text-primary-foreground hover:bg-primary/90 font-semibold shadow-sm transition-all"
             >
@@ -423,6 +425,12 @@ export function BillingPanel() {
         </CardHeader>
 
         <CardContent className="space-y-6 pt-6">
+          <p
+            data-store-only
+            className="rounded-xl border border-border bg-muted/40 px-4 py-3 text-xs text-muted-foreground"
+          >
+            {PURCHASE_UNAVAILABLE_MESSAGE}
+          </p>
           {subscription?.trial_ends_at && (
             <div className="flex items-center justify-between gap-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-300">
               <div className="flex items-center gap-3">
@@ -436,12 +444,13 @@ export function BillingPanel() {
                   <span className="hidden sm:inline text-amber-300/80 ml-2">
                     (Ends on {new Date(subscription.trial_ends_at).toLocaleDateString()}).
                   </span>
-                  <span className="block text-xs text-amber-300/80 mt-0.5">
+                  <span data-store-hide className="block text-xs text-amber-300/80 mt-0.5">
                     Upgrade anytime to keep your broadcasts, WhatsApp numbers, and automated flows running without interruption.
                   </span>
                 </div>
               </div>
               <Button
+                data-store-hide
                 size="sm"
                 onClick={() => setUpgradeModalOpen(true)}
                 className="shrink-0 bg-amber-500 text-slate-950 hover:bg-amber-400 font-semibold"
@@ -598,11 +607,11 @@ export function BillingPanel() {
                   <h3 className="text-lg font-bold tracking-tight text-foreground">
                     Prepaid WhatsApp Credits & Wallet
                   </h3>
-                  <Badge variant="outline" className="border-emerald-500/30 bg-emerald-500/10 text-emerald-500 text-[10px] font-semibold">
+                  <Badge data-store-hide variant="outline" className="border-emerald-500/30 bg-emerald-500/10 text-emerald-500 text-[10px] font-semibold">
                     Instant UPI
                   </Badge>
                 </div>
-                <p className="text-xs text-muted-foreground mt-0.5">
+                <p data-store-hide className="text-xs text-muted-foreground mt-0.5">
                   No Meta card needed! Recharge with UPI/Razorpay and credits are automatically deducted per message.
                 </p>
               </div>
@@ -618,6 +627,7 @@ export function BillingPanel() {
                 </span>
               </div>
               <Button
+                data-store-hide
                 type="button"
                 onClick={() => setWalletModalOpen(true)}
                 className="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs h-9 px-4 rounded-xl shadow-sm gap-1.5"
@@ -843,7 +853,7 @@ export function BillingPanel() {
 
       {/* Plan Comparison Section Directly on Billing Page */}
       <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div data-store-hide className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
             <h3 className="text-xl font-bold tracking-tight text-foreground">
               Available Subscription Plans
@@ -884,7 +894,7 @@ export function BillingPanel() {
         </div>
 
         {/* 3-Column Plan Grid */}
-        <div className="grid gap-6 md:grid-cols-3 items-stretch">
+        <div data-store-hide className="grid gap-6 md:grid-cols-3 items-stretch">
           {paidPlans.map((p) => {
             const rawPrice = billingCycle === 'yearly' ? p.price_yearly : p.price_monthly;
             const displayPrice = calculatePrice(rawPrice);
@@ -1003,7 +1013,7 @@ export function BillingPanel() {
         </div>
 
         {/* Promo Code & Trust Footer on Page */}
-        <div className="rounded-2xl border border-border bg-card p-5 shadow-sm space-y-4">
+        <div data-store-hide className="rounded-2xl border border-border bg-card p-5 shadow-sm space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary shrink-0">

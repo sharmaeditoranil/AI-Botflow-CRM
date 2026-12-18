@@ -617,6 +617,7 @@ export default function ContactsPage() {
               </div>
 
               <Link
+                data-store-hide
                 href="/billing"
                 className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-3.5 text-xs font-semibold text-primary transition-colors hover:bg-primary hover:text-primary-foreground"
               >
