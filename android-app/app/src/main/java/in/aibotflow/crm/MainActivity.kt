@@ -35,6 +35,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationCompat
@@ -157,7 +158,50 @@ class MainActivity : AppCompatActivity() {
             notifManager.notify(notifIdCounter++, notif)
         }
     }
-    // Activity result launcher for file picker (images, audio, docs)
+    // Photos and videos: the system Photo Picker. It needs no storage or
+    // media permission — the user hands over only the items they pick.
+    private val photoPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        filePathCallback?.onReceiveValue(if (uri != null) arrayOf(uri) else null)
+        filePathCallback = null
+    }
+
+    private val multiPhotoPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia()
+    ) { uris ->
+        filePathCallback?.onReceiveValue(if (uris.isNotEmpty()) uris.toTypedArray() else null)
+        filePathCallback = null
+    }
+
+    /**
+     * Which Photo Picker to show for an `<input type="file" accept="…">`, or
+     * null when the input also takes documents (those use the system
+     * document picker).
+     */
+    private fun visualMediaTypeFor(acceptTypes: Array<String>?): ActivityResultContracts.PickVisualMedia.VisualMediaType? {
+        val types = (acceptTypes ?: emptyArray())
+            .flatMap { it.split(",") }
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() }
+            .map { t ->
+                if (t.startsWith(".")) {
+                    android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(t.removePrefix(".")) ?: t
+                } else t
+            }
+        if (types.isEmpty()) return null
+        val allImages = types.all { it.startsWith("image/") }
+        val allVideos = types.all { it.startsWith("video/") }
+        val allVisual = types.all { it.startsWith("image/") || it.startsWith("video/") }
+        return when {
+            allImages -> ActivityResultContracts.PickVisualMedia.ImageOnly
+            allVideos -> ActivityResultContracts.PickVisualMedia.VideoOnly
+            allVisual -> ActivityResultContracts.PickVisualMedia.ImageAndVideo
+            else -> null
+        }
+    }
+
+    // Activity result launcher for the system document picker (files, audio, docs)
     private val filePickerLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -289,7 +333,7 @@ class MainActivity : AppCompatActivity() {
 
         // Append custom app identifier to User-Agent
         val defaultUserAgent = settings.userAgentString
-        settings.userAgentString = "$defaultUserAgent AIBotflowCRM/1.1.1 (Android)"
+        settings.userAgentString = "$defaultUserAgent AIBotflowCRM/${BuildConfig.VERSION_NAME} (Android)"
 
         // Enable cookies
         val cookieManager = CookieManager.getInstance()
@@ -369,13 +413,24 @@ class MainActivity : AppCompatActivity() {
                 this@MainActivity.filePathCallback?.onReceiveValue(null)
                 this@MainActivity.filePathCallback = filePathCallback
 
-                val intent = fileChooserParams?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
-                    type = "*/*"
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                }
-
                 try {
-                    filePickerLauncher.launch(intent)
+                    val visual = visualMediaTypeFor(fileChooserParams?.acceptTypes)
+                    if (visual != null) {
+                        // Photos / videos → Photo Picker (no permission).
+                        val request = PickVisualMediaRequest(visual)
+                        if (fileChooserParams?.mode == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                            multiPhotoPickerLauncher.launch(request)
+                        } else {
+                            photoPickerLauncher.launch(request)
+                        }
+                    } else {
+                        // Documents and anything else → system document picker (no permission).
+                        val intent = fileChooserParams?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                            type = "*/*"
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                        }
+                        filePickerLauncher.launch(intent)
+                    }
                 } catch (e: Exception) {
                     this@MainActivity.filePathCallback = null
                     return false
