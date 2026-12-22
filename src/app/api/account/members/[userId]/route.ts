@@ -15,6 +15,7 @@
 // ============================================================
 
 import { NextResponse } from "next/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import type { PostgrestError } from "@supabase/supabase-js";
 
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
@@ -114,6 +115,33 @@ export async function DELETE(
     });
 
     if (error) return rpcErrorToResponse(error);
+
+    // Free up the chats and deals the removed person was handling, so they
+    // don't sit assigned to someone who can no longer see them. Best effort.
+    try {
+      const admin = createAdminClient();
+      const { data: prof } = await admin
+        .from("profiles")
+        .select("id")
+        .eq("user_id", userId)
+        .maybeSingle();
+      await Promise.all([
+        admin
+          .from("conversations")
+          .update({ assigned_agent_id: null })
+          .eq("account_id", ctx.accountId)
+          .eq("assigned_agent_id", userId),
+        prof?.id
+          ? admin
+              .from("deals")
+              .update({ assigned_to: null })
+              .eq("account_id", ctx.accountId)
+              .eq("assigned_to", prof.id)
+          : Promise.resolve(),
+      ]);
+    } catch (unassignErr) {
+      console.warn("[members route] unassign after remove failed:", unassignErr);
+    }
 
     return NextResponse.json({ ok: true, newPersonalAccountId: data });
   } catch (err) {

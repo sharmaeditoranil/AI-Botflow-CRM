@@ -1527,7 +1527,11 @@
       "removeDialogDesc": "<bold>{name}</bold>을(를) 이 계정에서 제거하시겠습니까? 이 계정에서 로그아웃되며 다음 로그인 시 새로운 개인 계정이 발급됩니다. 로그인 정보 자체는 삭제되지 않습니다.",
       "cancel": "취소",
       "removing": "제거 중...",
-      "removeBtn": "멤버 제거"
+      "removeBtn": "멤버 제거",
+      "seats": "좌석 {max}개 중 {used}개 사용",
+      "seatsUnlimited": "멤버 {used}명 · 좌석 무제한",
+      "seatsFull": "모든 좌석이 사용 중입니다. 플랜을 업그레이드하거나 멤버를 제거하세요.",
+      "upgrade": "업그레이드"
     },
     "invite": {
       "inviteCreated": "초대가 생성되었습니다",
@@ -1540,8 +1544,8 @@
       "done": "완료",
       "dialogTitle": "팀원 초대",
       "networkError": "서버에 연결할 수 없습니다. 다시 시도할까요?",
-      "fallbackAccountName": "우리 wacrm 계정",
-      "dialogDesc": "일회용 초대 링크를 생성합니다. WhatsApp, Slack 등 원하는 채널로 공유하세요 — 이메일 서비스가 필요하지 않습니다.",
+      "fallbackAccountName": "AI Botflow 팀",
+      "dialogDesc": "이메일로 초대하거나, 비워 두면 WhatsApp으로 공유할 일회용 링크를 만듭니다.",
       "roleLabel": "역할",
       "validForLabel": "링크 유효 기간",
       "days1": "1일",
@@ -1557,7 +1561,15 @@
       "labelTooLong": "라벨은 {max}자 이하여야 합니다",
       "copied": "초대 링크가 복사되었습니다",
       "clipboardBlocked": "클립보드 접근이 차단되었습니다 — 링크를 직접 복사하세요",
-      "whatsappMessage": "이 링크(유효 기간 {expiresInDays}일)로 wacrm의 {accountName}에 참여하세요: {url}"
+      "whatsappMessage": "이 링크(유효 기간 {expiresInDays}일)로 wacrm의 {accountName}에 참여하세요: {url}",
+      "emailLabel": "팀원 이메일",
+      "emailHint": "초대 링크를 이메일로 보냅니다. 상대가 수락해야 팀에 합류합니다.",
+      "sendInvite": "초대 보내기",
+      "inviteEmailed": "{email}(으)로 초대를 보냈습니다",
+      "inviteEmailFailed": "초대는 만들었지만 이메일을 보내지 못했습니다. 아래 링크를 {email}에게 공유하세요.",
+      "alreadyRegistered": "{email}님은 이미 AI Botflow 계정이 있습니다. 로그인 후 수락하면 됩니다.",
+      "invalidEmail": "올바른 이메일 주소를 입력하세요",
+      "whatsappText": "AI Botflow CRM에서 {accountName}에 참여하세요: {url}"
     },
     "tagsAndFields": {
       "title": "필드 & 태그",

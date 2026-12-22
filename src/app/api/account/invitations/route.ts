@@ -27,6 +27,8 @@ import {
   inviteUrl,
 } from "@/lib/auth/invitations";
 import { isAccountRole } from "@/lib/auth/roles";
+import { getSeatStatus, seatLimitMessage } from "@/lib/billing/seats";
+import { createAdminClient } from "@/lib/supabase/admin";
 import {
   checkRateLimit,
   rateLimitResponse,
@@ -190,6 +192,15 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "'role' must be one of admin, agent, viewer" },
         { status: 400 },
+      );
+    }
+
+    // No new invites once every plan seat is taken (re-checked on accept).
+    const seats = await getSeatStatus(createAdminClient(), ctx.accountId);
+    if (seats.full) {
+      return NextResponse.json(
+        { error: seatLimitMessage(seats), code: "seat_limit" },
+        { status: 403 },
       );
     }
 

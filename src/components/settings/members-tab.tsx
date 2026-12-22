@@ -72,6 +72,8 @@ import {
   PRESENCE_DOT_CLASS,
   PresenceDot,
 } from '@/components/presence/presence-dot';
+import Link from 'next/link';
+import { formatDisplayDate } from '@/lib/utils';
 import { InviteMemberDialog } from './invite-member-dialog';
 import { SettingsPanelHead } from './settings-panel-head';
 import { ROLE_META } from './role-meta';
@@ -83,6 +85,13 @@ interface Member {
   avatar_url: string | null;
   role: AccountRole;
   joined_at: string;
+}
+
+interface SeatInfo {
+  used: number;
+  max: number;
+  unlimited: boolean;
+  full: boolean;
 }
 
 interface Invitation {
@@ -106,13 +115,7 @@ const EDITABLE_ROLES: { value: AccountRole }[] = [
 // primary (admin) → muted (agent / viewer).
 
 function fmtDate(iso: string): string {
-  // Match the rest of the dashboard's locale-light formatting.
-  const d = new Date(iso);
-  return d.toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
+  return formatDisplayDate(iso);
 }
 
 function fmtExpiresIn(iso: string, t: (key: string, values?: Record<string, string | number>) => string): string {
@@ -131,6 +134,7 @@ export function MembersTab() {
   const { getPresence, getRow, now } = usePresence();
 
   const [members, setMembers] = useState<Member[]>([]);
+  const [seats, setSeats] = useState<SeatInfo | null>(null);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -154,8 +158,9 @@ export function MembersTab() {
         toast.error(payload.error || t('loadFailed'));
         return;
       }
-      const mdata = (await mres.json()) as { members: Member[] };
+      const mdata = (await mres.json()) as { members: Member[]; seats?: SeatInfo | null };
       setMembers(mdata.members);
+      setSeats(mdata.seats ?? null);
 
       if (ires) {
         if (!ires.ok) {
@@ -287,13 +292,41 @@ export function MembersTab() {
         description={t('description')}
         action={
           <RequireRole min="admin">
-            <Button onClick={() => setInviteOpen(true)}>
+            <Button onClick={() => setInviteOpen(true)} disabled={!!seats?.full}>
               <Plus className="size-4" />
               {t('inviteMember')}
             </Button>
           </RequireRole>
         }
       />
+
+      {seats ? (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-xs ${
+            seats.full
+              ? 'border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-100'
+              : 'border-border bg-muted/40 text-muted-foreground'
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            <UsersRound className="size-4 shrink-0" />
+            {seats.full
+              ? t('seatsFull')
+              : seats.unlimited
+              ? t('seatsUnlimited', { used: seats.used })
+              : t('seats', { used: seats.used, max: seats.max })}
+          </span>
+          {seats.full ? (
+            <Link
+              data-store-hide
+              href="/billing"
+              className="font-semibold text-primary hover:underline"
+            >
+              {t('upgrade')}
+            </Link>
+          ) : null}
+        </div>
+      ) : null}
 
       {/* Live presence summary across the roster. Updates without a
           full refresh as heartbeats and the local re-derive tick land. */}
@@ -460,7 +493,9 @@ export function MembersTab() {
                         size="sm"
                         onClick={() => setRemovingMember(member)}
                         disabled={isBusy}
-                        className="border-red-500/40 bg-red-500/10 text-red-300 hover:bg-red-500/20 hover:border-red-500/60 hover:text-red-200"
+                        aria-label={t('remove')}
+                        title={t('remove')}
+                        className="border-red-500/40 bg-red-500/10 text-red-600 hover:bg-red-500/20 hover:border-red-500/60 hover:text-red-700 dark:text-red-300 dark:hover:text-red-200"
                       >
                         <Trash2 className="size-4" />
                       </Button>
@@ -545,7 +580,7 @@ export function MembersTab() {
                         variant="outline"
                         size="sm"
                         onClick={() => handleRevoke(inv)}
-                        className="border-red-500/40 bg-red-500/10 text-red-300 hover:bg-red-500/20 hover:border-red-500/60 hover:text-red-200"
+                        className="border-red-500/40 bg-red-500/10 text-red-600 hover:bg-red-500/20 hover:border-red-500/60 hover:text-red-700 dark:text-red-300 dark:hover:text-red-200"
                       >
                         <MailX className="size-4" />
                         {t('revoke')}

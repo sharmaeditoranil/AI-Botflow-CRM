@@ -1527,7 +1527,11 @@
       "removeDialogDesc": "¿Quitar a <bold>{name}</bold> de la cuenta? Se cerrará su sesión en esta cuenta y recibirá una cuenta personal nueva en su próximo inicio de sesión. Su acceso no se elimina.",
       "cancel": "Cancelar",
       "removing": "Quitando...",
-      "removeBtn": "Quitar miembro"
+      "removeBtn": "Quitar miembro",
+      "seats": "{used} de {max} puestos en uso",
+      "seatsUnlimited": "{used} miembros · puestos ilimitados",
+      "seatsFull": "Todos los puestos están en uso: mejora tu plan o elimina un miembro para invitar a alguien.",
+      "upgrade": "Mejorar"
     },
     "invite": {
       "inviteCreated": "Invitación creada",
@@ -1540,8 +1544,8 @@
       "done": "Listo",
       "dialogTitle": "Invitar a un compañero",
       "networkError": "No se pudo conectar con el servidor. ¿Intentar de nuevo?",
-      "fallbackAccountName": "nuestra cuenta de wacrm",
-      "dialogDesc": "Genera un enlace de invitación de un solo uso. Compártelo por WhatsApp, Slack o el canal que prefieras; no se necesita servicio de correo.",
+      "fallbackAccountName": "nuestro equipo de AI Botflow",
+      "dialogDesc": "Invita por correo o deja el correo vacío para obtener un enlace de un solo uso para WhatsApp.",
       "roleLabel": "Rol",
       "validForLabel": "Enlace válido por",
       "days1": "1 día",
@@ -1557,7 +1561,15 @@
       "labelTooLong": "La etiqueta debe tener {max} caracteres o menos",
       "copied": "Enlace de invitación copiado",
       "clipboardBlocked": "Portapapeles bloqueado: copia el enlace manualmente",
-      "whatsappMessage": "Únete a {accountName} en wacrm con este enlace (válido por {expiresInDays} días): {url}"
+      "whatsappMessage": "Únete a {accountName} en wacrm con este enlace (válido por {expiresInDays} días): {url}",
+      "emailLabel": "Correo del compañero",
+      "emailHint": "Le enviaremos un enlace de invitación por correo. Se une a tu equipo solo cuando lo acepta.",
+      "sendInvite": "Enviar invitación",
+      "inviteEmailed": "Invitación enviada a {email}",
+      "inviteEmailFailed": "Invitación creada, pero no se pudo enviar el correo: comparte el enlace con {email}.",
+      "alreadyRegistered": "{email} ya tiene cuenta en AI Botflow: solo debe iniciar sesión y aceptar.",
+      "invalidEmail": "Introduce un correo válido",
+      "whatsappText": "Únete a {accountName} en AI Botflow CRM: {url}"
     },
     "tagsAndFields": {
       "title": "Campos y etiquetas",

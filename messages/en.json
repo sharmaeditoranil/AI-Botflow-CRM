@@ -1502,7 +1502,11 @@
       "removeDialogDesc": "Remove <bold>{name}</bold> from the account? They'll be signed out of this account and given a fresh personal account on their next sign-in. Their login isn't deleted.",
       "cancel": "Cancel",
       "removing": "Removing...",
-      "removeBtn": "Remove member"
+      "removeBtn": "Remove member",
+      "seats": "{used} of {max} seats used",
+      "seatsUnlimited": "{used} members · unlimited seats",
+      "seatsFull": "All seats are in use — upgrade your plan or remove a member to invite someone new.",
+      "upgrade": "Upgrade"
     },
     "invite": {
       "inviteCreated": "Invite created",
@@ -1515,8 +1519,8 @@
       "done": "Done",
       "dialogTitle": "Invite a teammate",
       "networkError": "Could not reach the server. Try again?",
-      "fallbackAccountName": "our wacrm account",
-      "dialogDesc": "Generate a one-time invite link. Share it via WhatsApp, Slack, or any channel you like — no email service required.",
+      "fallbackAccountName": "our AI Botflow team",
+      "dialogDesc": "Invite by email, or leave email empty to get a one-time link you can share on WhatsApp.",
       "roleLabel": "Role",
       "validForLabel": "Link valid for",
       "days1": "1 day",
@@ -1532,7 +1536,15 @@
       "labelTooLong": "Label must be {max} characters or fewer",
       "copied": "Invite link copied",
       "clipboardBlocked": "Clipboard blocked — copy the link manually",
-      "whatsappMessage": "Join {accountName} on wacrm using this link (valid for {expiresInDays} days): {url}"
+      "whatsappMessage": "Join {accountName} on wacrm using this link (valid for {expiresInDays} days): {url}",
+      "emailLabel": "Teammate email",
+      "emailHint": "We'll email them an invite link. They join your team only after they accept it — new or existing AI Botflow users.",
+      "sendInvite": "Send invite",
+      "inviteEmailed": "Invite emailed to {email}",
+      "inviteEmailFailed": "Invite created, but the email couldn't be sent — share the link below with {email}.",
+      "alreadyRegistered": "{email} already has an AI Botflow login — they just sign in and accept.",
+      "invalidEmail": "Please enter a valid email address",
+      "whatsappText": "Join {accountName} on AI Botflow CRM: {url}"
     },
     "tagsAndFields": {
       "title": "Fields & tags",

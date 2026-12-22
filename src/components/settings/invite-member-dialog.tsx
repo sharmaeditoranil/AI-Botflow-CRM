@@ -59,7 +59,13 @@ interface CreatedInvite {
   role: InviteRole;
   expiresInDays: number;
   accountName: string;
+  /** Set when the invite was for an email address. */
+  email?: string;
+  emailed?: boolean;
+  alreadyRegistered?: boolean;
 }
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function InviteMemberDialog({
   open,
@@ -94,44 +100,42 @@ export function InviteMemberDialog({
       return;
     }
 
+    if (trimmedEmail && !EMAIL_RE.test(trimmedEmail)) {
+      toast.error(t('invalidEmail'));
+      return;
+    }
+
     setSubmitting(true);
     try {
       if (trimmedEmail) {
-        // Direct addition / email invite path
+        // Email invite: the server emails the link; we also show it to share.
         const res = await fetch('/api/account/members', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             email: trimmedEmail,
             role,
+            expiresInDays: Number(expiry),
           }),
         });
 
         const data = await res.json().catch(() => ({}));
 
         if (!res.ok) {
-          toast.error(data.error || 'Failed to add team member');
+          toast.error(data.error || t('networkError'));
           return;
         }
 
-        if (data.addedDirectly) {
-          toast.success(
-            `${data.member?.full_name || trimmedEmail} has been added directly to your team!`
-          );
-          onCreated();
-          onOpenChange(false);
-          reset();
-          return;
-        }
-
-        // Generated invite link for this email
         setResult({
           url: data.url,
           role,
-          expiresInDays: data.expiresInDays || 7,
+          expiresInDays: data.expiresInDays || Number(expiry),
           accountName: account?.name ?? t('fallbackAccountName'),
+          email: trimmedEmail,
+          emailed: !!data.emailed,
+          alreadyRegistered: !!data.alreadyRegistered,
         });
-        toast.success('Invite link created! Share it with your teammate.');
+        if (data.emailed) toast.success(t('inviteEmailed', { email: trimmedEmail }));
         onCreated();
         return;
       }
@@ -184,7 +188,10 @@ export function InviteMemberDialog({
   }
 
   function whatsappShareUrl(inviteLink: string): string {
-    const text = `Join our team on ${result?.accountName || 'wacrm'}: ${inviteLink}`;
+    const text = t('whatsappText', {
+      accountName: result?.accountName || t('fallbackAccountName'),
+      url: inviteLink,
+    });
     return `https://wa.me/?text=${encodeURIComponent(text)}`;
   }
 
@@ -214,6 +221,24 @@ export function InviteMemberDialog({
             </DialogHeader>
 
             <div className="space-y-3 py-2">
+              {result.email ? (
+                <div
+                  className={
+                    result.emailed
+                      ? 'rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-200'
+                      : 'rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-100'
+                  }
+                >
+                  {result.emailed
+                    ? t('inviteEmailed', { email: result.email })
+                    : t('inviteEmailFailed', { email: result.email })}
+                  {result.alreadyRegistered ? (
+                    <span className="mt-1 block opacity-90">
+                      {t('alreadyRegistered', { email: result.email })}
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
               <Label className="text-muted-foreground">{t('inviteLink')}</Label>
               <div className="flex gap-2">
                 <Input
@@ -232,8 +257,8 @@ export function InviteMemberDialog({
                 </Button>
               </div>
 
-              <div className="rounded-md border border-amber-500/50 bg-amber-500/15 px-3 py-2 text-xs text-amber-200">
-                <strong className="font-semibold text-amber-100">
+              <div className="rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-100">
+                <strong className="font-semibold">
                   {t('saveLinkNow')}
                 </strong>{' '}
                 {t('saveLinkHint')}
@@ -277,20 +302,21 @@ export function InviteMemberDialog({
             <div className="space-y-4 py-2">
               <div className="space-y-2">
                 <Label className="text-muted-foreground">
-                  Teammate Email{' '}
+                  {t('emailLabel')}{' '}
                   <span className="text-xs text-muted-foreground">
-                    ({t('optional')})
+                    {t('optional')}
                   </span>
                 </Label>
                 <Input
                   type="email"
-                  placeholder="e.g. teammate@gmail.com"
+                  autoComplete="off"
+                  placeholder="teammate@gmail.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="bg-muted border-border text-foreground placeholder:text-muted-foreground"
                 />
                 <p className="text-xs text-muted-foreground">
-                  If already registered, they will be added immediately. Otherwise, an invite link will be created.
+                  {t('emailHint')}
                 </p>
               </div>
 
@@ -337,7 +363,8 @@ export function InviteMemberDialog({
                 </Select>
               </div>
 
-              <div className="space-y-2">
+              {/* Email invites are labelled with the email itself. */}
+              <div className={email.trim() ? "hidden" : "space-y-2"}>
                 <Label className="text-muted-foreground">
                   {t('labelTitle')}{' '}
                   <span className="text-xs text-muted-foreground">
@@ -376,7 +403,7 @@ export function InviteMemberDialog({
                     {t('creating')}
                   </>
                 ) : email.trim() ? (
-                  'Add / Invite Member'
+                  t('sendInvite')
                 ) : (
                   t('generateLink')
                 )}

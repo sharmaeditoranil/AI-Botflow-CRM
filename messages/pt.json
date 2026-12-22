@@ -1527,7 +1527,11 @@
       "removeDialogDesc": "Remover <bold>{name}</bold> da conta? A pessoa será desconectada desta conta e receberá uma nova conta pessoal no próximo login. O login dela não é excluído.",
       "cancel": "Cancelar",
       "removing": "Removendo...",
-      "removeBtn": "Remover membro"
+      "removeBtn": "Remover membro",
+      "seats": "{used} de {max} vagas em uso",
+      "seatsUnlimited": "{used} membros · vagas ilimitadas",
+      "seatsFull": "Todas as vagas estão em uso — faça upgrade ou remova um membro para convidar alguém.",
+      "upgrade": "Upgrade"
     },
     "invite": {
       "inviteCreated": "Convite criado",
@@ -1540,8 +1544,8 @@
       "done": "Concluído",
       "dialogTitle": "Convidar um colega",
       "networkError": "Não foi possível conectar ao servidor. Tentar novamente?",
-      "fallbackAccountName": "nossa conta do wacrm",
-      "dialogDesc": "Gere um link de convite de uso único. Compartilhe pelo WhatsApp, Slack ou qualquer outro canal — não é preciso serviço de e-mail.",
+      "fallbackAccountName": "nossa equipe AI Botflow",
+      "dialogDesc": "Convide por e-mail ou deixe vazio para gerar um link de uso único para o WhatsApp.",
       "roleLabel": "Função",
       "validForLabel": "Link válido por",
       "days1": "1 dia",
@@ -1557,7 +1561,15 @@
       "labelTooLong": "O rótulo deve ter no máximo {max} caracteres",
       "copied": "Link do convite copiado",
       "clipboardBlocked": "Área de transferência bloqueada — copie o link manualmente",
-      "whatsappMessage": "Entre em {accountName} no wacrm usando este link (válido por {expiresInDays} dias): {url}"
+      "whatsappMessage": "Entre em {accountName} no wacrm usando este link (válido por {expiresInDays} dias): {url}",
+      "emailLabel": "E-mail do colega",
+      "emailHint": "Enviaremos um link de convite por e-mail. A pessoa entra na equipe só depois de aceitar.",
+      "sendInvite": "Enviar convite",
+      "inviteEmailed": "Convite enviado para {email}",
+      "inviteEmailFailed": "Convite criado, mas o e-mail não foi enviado — compartilhe o link com {email}.",
+      "alreadyRegistered": "{email} já tem conta no AI Botflow — basta entrar e aceitar.",
+      "invalidEmail": "Digite um e-mail válido",
+      "whatsappText": "Entre em {accountName} no AI Botflow CRM: {url}"
     },
     "tagsAndFields": {
       "title": "Campos e tags",

@@ -2,9 +2,8 @@
 // /api/account/members
 //
 // GET  — Lists every member of the caller's account. Any member can call.
-// POST — Directly adds an existing user to the team if their account has
-//        no conflicting data, or generates an invite link for their email.
-//        Admin+.
+// POST — Creates an invite link for an email address and emails it.
+//        The person joins only by accepting it. Admin+, plan seat limit.
 // ============================================================
 
 import { NextResponse } from "next/server";
@@ -12,12 +11,18 @@ import { getCurrentAccount, requireRole, toErrorResponse } from "@/lib/auth/acco
 import { canManageMembers, isAccountRole } from "@/lib/auth/roles";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
+  clampExpiryDays,
   generateInviteToken,
   inviteExpiresAt,
   inviteUrl,
 } from "@/lib/auth/invitations";
+import { getSeatStatus, seatLimitMessage } from "@/lib/billing/seats";
+import { sendBrevoTeamInviteEmail } from "@/lib/email/brevo";
+import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from "@/lib/rate-limit";
 import { getBaseUrl } from "@/app/api/account/invitations/route";
 import type { AccountMember } from "@/types";
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 interface ProfileRow {
   user_id: string;
@@ -62,7 +67,14 @@ export async function GET() {
       ];
     });
 
-    return NextResponse.json({ members });
+    // Seat usage for the roster header (admins only; it drives the
+    // invite button). A failure here must not break the member list.
+    let seats: { used: number; max: number; unlimited: boolean; full: boolean } | null = null;
+    if (canSeeEmails) {
+      seats = await getSeatStatus(createAdminClient(), ctx.accountId).catch(() => null);
+    }
+
+    return NextResponse.json({ members, seats });
   } catch (err) {
     return toErrorResponse(err);
   }
@@ -73,9 +85,17 @@ export async function POST(request: Request) {
     const ctx = await requireRole("admin");
     const admin = createAdminClient();
 
+    const limit = checkRateLimit(
+      `admin:inviteCreate:${ctx.userId}`,
+      RATE_LIMITS.adminAction,
+    );
+    if (!limit.success) return rateLimitResponse(limit);
+
     const body = (await request.json().catch(() => null)) as {
       email?: unknown;
       role?: unknown;
+      expiresInDays?: unknown;
+      label?: unknown;
     } | null;
 
     const email =
@@ -89,146 +109,43 @@ export async function POST(request: Request) {
       );
     }
 
-    if (!email || !email.includes("@")) {
+    if (!email || !EMAIL_RE.test(email) || email.length > 254) {
       return NextResponse.json(
-        { error: "Valid email address is required" },
+        { error: "Please enter a valid email address" },
         { status: 400 },
       );
     }
 
-    // 1. Check if user already registered with this email
-    const { data: targetProfile } = await admin
+    // Already in this team? (escape LIKE wildcards: "a_b@x.com" must not
+    // match "axb@x.com").
+    const { data: existing } = await admin
       .from("profiles")
-      .select("id, user_id, full_name, email, account_id, account_role")
-      .ilike("email", email)
-      .maybeSingle();
-
-    if (targetProfile) {
-      if (targetProfile.account_id === ctx.accountId) {
-        return NextResponse.json(
-          { error: "This user is already a member of your team" },
-          { status: 400 },
-        );
-      }
-
-      const targetOldAccountId = targetProfile.account_id;
-
-      // Check if their current account has other members
-      const { count: memberCount } = await admin
-        .from("profiles")
-        .select("*", { count: "exact", head: true })
-        .eq("account_id", targetOldAccountId);
-
-      if ((memberCount ?? 0) > 1) {
-        return NextResponse.json(
-          {
-            error:
-              "This user is already part of another shared team. They must use an invite link or separate login.",
-          },
-          { status: 409 },
-        );
-      }
-
-      // Check if their existing account has real customer data
-      const [
-        { count: cCount },
-        { count: convCount },
-        { count: bCount },
-        { count: wCount },
-      ] = await Promise.all([
-        admin
-          .from("contacts")
-          .select("*", { count: "exact", head: true })
-          .eq("account_id", targetOldAccountId),
-        admin
-          .from("conversations")
-          .select("*", { count: "exact", head: true })
-          .eq("account_id", targetOldAccountId),
-        admin
-          .from("broadcasts")
-          .select("*", { count: "exact", head: true })
-          .eq("account_id", targetOldAccountId),
-        admin
-          .from("whatsapp_config")
-          .select("*", { count: "exact", head: true })
-          .eq("account_id", targetOldAccountId),
-      ]);
-
-      if (
-        (cCount ?? 0) > 0 ||
-        (convCount ?? 0) > 0 ||
-        (bCount ?? 0) > 0 ||
-        (wCount ?? 0) > 0
-      ) {
-        return NextResponse.json(
-          {
-            error:
-              "This user already has an active account with existing contacts or WhatsApp numbers. Share an invite link with them instead.",
-          },
-          { status: 409 },
-        );
-      }
-
-      // Move directly into this account
-      const { error: updateErr } = await admin
-        .from("profiles")
-        .update({
-          account_id: ctx.accountId,
-          account_role: role,
-        })
-        .eq("id", targetProfile.id);
-
-      if (updateErr) {
-        console.error(
-          "[POST /api/account/members] profile transfer error:",
-          updateErr,
-        );
-        return NextResponse.json(
-          { error: "Failed to add member to team" },
-          { status: 500 },
-        );
-      }
-
-      // Cleanup orphan account
-      if (targetOldAccountId && targetOldAccountId !== ctx.accountId) {
-        try {
-          await admin
-            .from("tags")
-            .delete()
-            .eq("account_id", targetOldAccountId);
-          await admin
-            .from("pipelines")
-            .delete()
-            .eq("account_id", targetOldAccountId);
-          await admin
-            .from("wallets")
-            .delete()
-            .eq("account_id", targetOldAccountId);
-          await admin
-            .from("accounts")
-            .delete()
-            .eq("id", targetOldAccountId);
-        } catch (e) {
-          console.warn("[POST /api/account/members] cleanup warning:", e);
-        }
-      }
-
-      return NextResponse.json({
-        ok: true,
-        addedDirectly: true,
-        member: {
-          user_id: targetProfile.user_id,
-          full_name: targetProfile.full_name || email.split("@")[0],
-          email: targetProfile.email,
-          role,
-        },
-      });
+      .select("user_id, account_id")
+      .ilike("email", email.replace(/[\\%_]/g, (c) => `\\${c}`))
+      .limit(5);
+    if ((existing ?? []).some((p) => p.account_id === ctx.accountId)) {
+      return NextResponse.json(
+        { error: "This person is already a member of your team" },
+        { status: 400 },
+      );
     }
 
-    // 2. User has not registered yet: create an invitation link for this email
-    const { token, hash } = generateInviteToken();
-    const expiresAt = inviteExpiresAt(7);
+    const seats = await getSeatStatus(admin, ctx.accountId);
+    if (seats.full) {
+      return NextResponse.json(
+        { error: seatLimitMessage(seats), code: "seat_limit" },
+        { status: 403 },
+      );
+    }
 
+    // Everyone joins through an invite link they accept themselves. An
+    // admin used to be able to pull any registered user into their team
+    // just by typing that person's email — no consent, and the person's
+    // own account (wallet included) was deleted on the spot.
+    const expiryDays = clampExpiryDays(
+      typeof body?.expiresInDays === "number" ? body.expiresInDays : undefined,
+    );
+    const { token, hash } = generateInviteToken();
     const { data: inv, error: invErr } = await admin
       .from("account_invitations")
       .insert({
@@ -237,7 +154,7 @@ export async function POST(request: Request) {
         role,
         created_by_user_id: ctx.userId,
         label: email,
-        expires_at: expiresAt.toISOString(),
+        expires_at: inviteExpiresAt(expiryDays).toISOString(),
       })
       .select("id, role, label, expires_at, created_at")
       .single();
@@ -252,16 +169,32 @@ export async function POST(request: Request) {
 
     const url = inviteUrl(token, getBaseUrl(request));
 
+    // Email the link (best effort — the admin still gets the link to share).
+    const { data: inviter } = await admin
+      .from("profiles")
+      .select("full_name")
+      .eq("user_id", ctx.userId)
+      .maybeSingle();
+    const mail = await sendBrevoTeamInviteEmail({
+      toEmail: email,
+      inviterName: inviter?.full_name?.trim() || "Your teammate",
+      teamName: ctx.account.name || "our team",
+      roleLabel: role.charAt(0).toUpperCase() + role.slice(1),
+      inviteUrl: url,
+      expiresInDays: expiryDays,
+    });
+
     return NextResponse.json(
       {
         ok: true,
         addedDirectly: false,
         invited: true,
         invitation: inv,
-        token,
         url,
         email,
-        expiresInDays: 7,
+        emailed: mail.success,
+        alreadyRegistered: (existing ?? []).length > 0,
+        expiresInDays: expiryDays,
       },
       { status: 201 },
     );

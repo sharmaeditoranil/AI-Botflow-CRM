@@ -19,6 +19,7 @@ import {
 } from "@/lib/rate-limit";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getSeatStatus } from "@/lib/billing/seats";
 
 function getClientIp(request: Request): string {
   const xff = request.headers.get("x-forwarded-for");
@@ -184,6 +185,62 @@ export async function POST(
     );
   }
 
+  // Joining deletes the personal account, so never do it while that account
+  // holds money: a wallet balance or a paid plan that is still running.
+  const [{ data: oldWallet }, { data: oldAcct }] = await Promise.all([
+    admin.from("wallets").select("balance").eq("account_id", oldAccountId).maybeSingle(),
+    admin
+      .from("accounts")
+      .select("subscription_status, current_period_end, plans(slug)")
+      .eq("id", oldAccountId)
+      .maybeSingle(),
+  ]);
+  const oldPlans = (oldAcct as { plans?: unknown } | null)?.plans;
+  const oldPlanSlug = ((Array.isArray(oldPlans) ? oldPlans[0] : oldPlans) as { slug?: string } | undefined)?.slug;
+  const paidPlanRunning =
+    !!oldPlanSlug &&
+    !/trial|free/i.test(oldPlanSlug) &&
+    oldAcct?.subscription_status === "active" &&
+    !!oldAcct?.current_period_end &&
+    new Date(oldAcct.current_period_end).getTime() > Date.now();
+  if (Number(oldWallet?.balance ?? 0) > 0 || paidPlanRunning) {
+    return NextResponse.json(
+      {
+        error:
+          "Your current account has a wallet balance or an active paid plan. Use those first (or contact support), or sign up with a different email to join this team.",
+      },
+      { status: 409 },
+    );
+  }
+
+  // Seats are checked again here: several links can be out at once.
+  const seats = await getSeatStatus(admin, inv.account_id);
+  if (seats.full) {
+    return NextResponse.json(
+      { error: "This team has no free seats left. Ask the person who invited you to upgrade their plan or free up a seat." },
+      { status: 403 },
+    );
+  }
+
+  // Claim the invite atomically so one link can't be used by two people
+  // at the same moment.
+  const { data: claimed } = await admin
+    .from("account_invitations")
+    .update({
+      accepted_at: new Date().toISOString(),
+      accepted_by_user_id: user.id,
+    })
+    .eq("id", inv.id)
+    .is("accepted_at", null)
+    .select("id")
+    .maybeSingle();
+  if (!claimed) {
+    return NextResponse.json(
+      { error: "Invitation has already been redeemed" },
+      { status: 400 },
+    );
+  }
+
   // 5. Transfer caller to new account
   const { error: updateProfErr } = await admin
     .from("profiles")
@@ -195,20 +252,16 @@ export async function POST(
 
   if (updateProfErr) {
     console.error("[redeem] profile update failed:", updateProfErr);
+    // Give the invite back so it can be used again.
+    await admin
+      .from("account_invitations")
+      .update({ accepted_at: null, accepted_by_user_id: null })
+      .eq("id", inv.id);
     return NextResponse.json(
       { error: "Failed to update member profile" },
       { status: 500 },
     );
   }
-
-  // 6. Mark invitation as accepted
-  await admin
-    .from("account_invitations")
-    .update({
-      accepted_at: new Date().toISOString(),
-      accepted_by_user_id: user.id,
-    })
-    .eq("id", inv.id);
 
   // 7. Clean up the empty personal account (and any auto-seeded tags/pipelines)
   try {

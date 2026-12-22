@@ -256,3 +256,75 @@ export async function sendBrevoOtpEmail({
     };
   }
 }
+
+const escapeHtml = (s: string) =>
+  s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+interface SendTeamInviteParams {
+  toEmail: string;
+  inviterName: string;
+  teamName: string;
+  roleLabel: string;
+  inviteUrl: string;
+  expiresInDays: number;
+}
+
+/** Emails a team invitation link. Never throws; returns success=false on any failure. */
+export async function sendBrevoTeamInviteEmail({
+  toEmail,
+  inviterName,
+  teamName,
+  roleLabel,
+  inviteUrl,
+  expiresInDays,
+}: SendTeamInviteParams): Promise<{ success: boolean; error?: string }> {
+  const apiKey = process.env.BREVO_API_KEY;
+  const senderEmail = process.env.BREVO_SENDER_EMAIL;
+  const senderName = process.env.BREVO_SENDER_NAME || "AI Botflow";
+  if (!apiKey || !senderEmail) return { success: false, error: "Email service not configured" };
+
+  const team = escapeHtml(teamName);
+  const inviter = escapeHtml(inviterName);
+  const role = escapeHtml(roleLabel);
+  const url = escapeHtml(inviteUrl);
+  const days = expiresInDays === 1 ? "1 day" : `${expiresInDays} days`;
+  const htmlContent = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:0;background:#f3f6f4;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1f2937">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f6f4;padding:32px 12px"><tr><td align="center">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e5e7eb">
+      <tr><td style="background:#128c7e;padding:22px 28px;color:#ffffff;font-size:18px;font-weight:700">AI Botflow CRM</td></tr>
+      <tr><td style="padding:28px">
+        <h1 style="margin:0 0 12px;font-size:20px;line-height:1.35;color:#111827">You're invited to join ${team}</h1>
+        <p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#374151"><strong>${inviter}</strong> has invited you to the <strong>${team}</strong> team on AI Botflow CRM as <strong>${role}</strong>.</p>
+        <p style="margin:0 0 24px"><a href="${url}" style="display:inline-block;background:#25d366;color:#ffffff;text-decoration:none;font-weight:700;font-size:15px;padding:12px 26px;border-radius:10px">Accept invitation</a></p>
+        <p style="margin:0 0 6px;font-size:13px;color:#6b7280">This link works once and expires in ${days}. If the button doesn't work, copy this link into your browser:</p>
+        <p style="margin:0 0 18px;font-size:12px;word-break:break-all"><a href="${url}" style="color:#128c7e">${url}</a></p>
+        <p style="margin:0;font-size:12px;color:#9ca3af">If you weren't expecting this, you can ignore this email.</p>
+      </td></tr>
+    </table>
+  </td></tr></table>
+</body></html>`;
+
+  try {
+    const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+      method: "POST",
+      headers: { "api-key": apiKey, "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({
+        sender: { name: senderName, email: senderEmail },
+        to: [{ email: toEmail }],
+        subject: `${inviterName} invited you to join ${teamName} on AI Botflow`,
+        htmlContent,
+      }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      console.error("[Brevo] Team invite email failed:", res.status, (data as { message?: string }).message);
+      return { success: false, error: (data as { message?: string }).message || `Status ${res.status}` };
+    }
+    return { success: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Unknown network error";
+    console.error("[Brevo] Team invite email network error:", msg);
+    return { success: false, error: msg };
+  }
+}
