@@ -381,8 +381,11 @@ async function executeIncomingWebhook(
       );
     }
 
-    const namePath = cfg.name_path || 'name';
-    const contactName = findSmartName(payload, namePath) || 'Webhook Lead';
+    // Only a name path the user actually set is "configured"; without one,
+    // findSmartName picks the best field itself (for Razorpay: the name
+    // typed on the payment form before the card-holder name).
+    const foundName = findSmartName(payload, cfg.name_path || null);
+    const contactName = foundName || 'Webhook Lead';
     console.log(`[Webhook ${method}] contactName:`, contactName, '| phone:', rawPhone);
 
     // -------------------------------------------------------------
@@ -497,7 +500,9 @@ async function executeIncomingWebhook(
         admin,
         automation.account_id,
         String(rawPhone),
-        contactName
+        // No name found → pass none, so an existing contact's real name is
+        // never overwritten with a placeholder (new contacts get the phone).
+        foundName || null
       );
     } catch (e: any) {
       console.error(`[Webhook ${method}] resolveConversationByPhone failed:`, e.message);

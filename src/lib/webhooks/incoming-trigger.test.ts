@@ -14,6 +14,7 @@ import {
   detectWebhookFields,
   extractWebhookIdempotencyKey,
   isIgnorableWebhookEvent,
+  findSmartName,
 } from './incoming-trigger';
 
 describe('generateIncomingWebhookSecret', () => {
@@ -415,5 +416,101 @@ describe('cleanPhone / findSmartPhone — international numbers', () => {
     expect(findSmartPhone(payload)).toBe('+6591234567');
     const bare = { payload: { payment: { entity: { currency: 'USD', contact: '7025551234' } } } };
     expect(findSmartPhone(bare)).toBe('+7025551234');
+  });
+});
+
+describe('findSmartName on Razorpay payment events', () => {
+  const rzp = (entity: Record<string, unknown>) => ({
+    entity: 'event',
+    account_id: 'acc_TEST123',
+    event: 'payment.captured',
+    payload: {
+      payment: {
+        entity: {
+          id: 'pay_1', amount: 49900, currency: 'INR', contact: '+919812345678',
+          email: 'buyer@example.com', ...entity,
+        },
+      },
+    },
+  });
+
+  it('reads plain notes keys', () => {
+    expect(findSmartName(rzp({ notes: { student: 'Priyanka' } }))).toBe('Priyanka');
+    expect(findSmartName(rzp({ notes: { name: 'Rahul Verma' } }))).toBe('Rahul Verma');
+    expect(findSmartName(rzp({ notes: { Name: 'Rahul Verma' } }))).toBe('Rahul Verma');
+    expect(findSmartName(rzp({ notes: { customer_name: 'Amit Singh' } }))).toBe('Amit Singh');
+  });
+
+  it('reads Payment Page field labels with spaces and capitals', () => {
+    expect(findSmartName(rzp({ notes: { 'Full Name': 'Sunita Devi' } }))).toBe('Sunita Devi');
+    expect(findSmartName(rzp({ notes: { 'Your Name': 'Sunita Devi' } }))).toBe('Sunita Devi');
+    expect(findSmartName(rzp({ notes: { "Student's Full Name": 'Aarav Gupta' } }))).toBe('Aarav Gupta');
+  });
+
+  it('joins first and last name instead of dropping the surname', () => {
+    expect(findSmartName(rzp({ notes: { first_name: 'Neha', last_name: 'Sharma' } }))).toBe('Neha Sharma');
+    expect(findSmartName(rzp({ notes: { 'First Name': 'Neha', 'Last Name': 'Sharma' } }))).toBe('Neha Sharma');
+  });
+
+  it('prefers the typed name over the card-holder name', () => {
+    expect(
+      findSmartName(rzp({ card: { name: 'MOHIT KUMAR', last4: '1111' }, notes: { name: 'Riya Kumari' } })),
+    ).toBe('Riya Kumari');
+  });
+
+  it('ignores labels that are not a person (course, plan, father)', () => {
+    expect(
+      findSmartName(rzp({ notes: { 'Course Name': 'AI Editing Masterclass', "Father's Name": 'Ramesh', 'Full Name': 'Kavya' } })),
+    ).toBe('Kavya');
+    expect(findSmartName(rzp({ notes: { 'Course Name': 'AI Editing Masterclass' } }))).toBeNull();
+  });
+
+  it('falls back to the customer object, then the card-holder name', () => {
+    const link = {
+      entity: 'event', account_id: 'acc_TEST123', event: 'payment_link.paid',
+      payload: {
+        payment_link: { entity: { id: 'plink_1', customer: { name: 'Deepak Yadav', contact: '+919800000000' }, notes: [] } },
+        payment: { entity: { id: 'pay_2', notes: [] } },
+      },
+    };
+    expect(findSmartName(link)).toBe('Deepak Yadav');
+    expect(findSmartName(rzp({ card: { name: 'MOHIT KUMAR' }, notes: [] }))).toBe('Mohit Kumar');
+  });
+
+  it('skips placeholders, emails and phone numbers', () => {
+    expect(findSmartName(rzp({ notes: { name: 'NA' }, card: { name: 'Cardholder' } }))).toBeNull();
+    expect(findSmartName(rzp({ notes: { name: 'buyer@example.com' } }))).toBeNull();
+    expect(findSmartName(rzp({ notes: { name: '9812345678' } }))).toBeNull();
+    expect(findSmartName(rzp({ notes: [] }))).toBeNull();
+  });
+
+  it('a configured "name" path still prefers the typed name over the card name', () => {
+    const payload = rzp({ card: { name: 'MOHIT KUMAR' }, notes: { 'Full Name': 'Riya Kumari' } });
+    expect(findSmartName(payload, 'name')).toBe('Riya Kumari');
+    expect(findSmartName(payload, '{{webhook.name}}')).toBe('Riya Kumari');
+    // A specific path is still honoured.
+    expect(findSmartName(payload, 'payload.payment.entity.card.name')).toBe('MOHIT KUMAR');
+  });
+
+  it('tidies all-caps or all-lowercase names', () => {
+    expect(findSmartName(rzp({ notes: { name: 'NEHA SHARMA' } }))).toBe('Neha Sharma');
+    expect(findSmartName(rzp({ notes: { name: 'neha sharma' } }))).toBe('Neha Sharma');
+    expect(findSmartName(rzp({ notes: { name: 'Neha McKenzie' } }))).toBe('Neha McKenzie');
+  });
+
+  it('a template variable mapped to "name" uses the typed name, not the card name', () => {
+    const payload = rzp({ card: { name: 'MOHIT KUMAR' }, notes: { 'Full Name': 'Riya Kumari' } });
+    const name = findSmartName(payload);
+    const { params } = extractTemplateVariables(payload, { '1': 'name', '2': '{{webhook.name}}' }, name);
+    expect(params).toEqual(['Riya Kumari', 'Riya Kumari']);
+  });
+});
+
+describe('findSmartName on generic webhooks', () => {
+  it('joins first and last name', () => {
+    expect(findSmartName({ first_name: 'Neha', last_name: 'Sharma', phone: '9812345678' })).toBe('Neha Sharma');
+  });
+  it('still prefers a full name field', () => {
+    expect(findSmartName({ name: 'Rahul Verma', first_name: 'Rahul' })).toBe('Rahul Verma');
   });
 });

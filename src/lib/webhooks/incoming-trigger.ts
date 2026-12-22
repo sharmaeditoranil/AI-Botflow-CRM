@@ -664,25 +664,157 @@ export function findSmartPhone(payload: unknown, configuredPath?: string | null)
   return null;
 }
 
+// ── Razorpay name capture ────────────────────────────────────────────────
+// Razorpay puts the buyer's name in different places depending on the
+// product: Payment Pages / Checkout store form fields in `notes` (keys are
+// often the field label, e.g. "Full Name"), Payment Links and Invoices carry
+// a `customer` object, and card payments carry the card-holder name. The
+// generic lookup can't be trusted here because `card` comes before `notes`
+// in the entity, so a plain ".name" suffix match would return the card-holder
+// (often a parent or a bank placeholder) instead of the name the buyer typed.
+
+const normalizeNameKey = (k: string) => k.toLowerCase().replace(/[^a-z]/g, '');
+
+// Exact (normalized) keys that hold the buyer's own name, best first.
+const RZP_NAME_KEYS = [
+  'name', 'fullname', 'yourname', 'customername', 'studentname', 'student',
+  'candidatename', 'applicantname', 'participantname', 'attendeename',
+  'buyername', 'payername', 'clientname', 'contactname', 'billingname',
+  'membername', 'patientname', 'username', 'customer', 'nameofstudent',
+  'nameofcandidate', 'nameofparticipant', 'nameofapplicant', 'enteryourname',
+  'enteryourfullname', 'yourfullname',
+];
+const RZP_FIRST_KEYS = ['firstname', 'fname', 'givenname'];
+const RZP_LAST_KEYS = ['lastname', 'lname', 'surname', 'familyname'];
+// Labels that contain "name" but are not the buyer's own name.
+const RZP_NOT_PERSON =
+  /(course|plan|product|business|company|firm|shop|store|brand|item|event|program|batch|package|service|school|college|institute|organi[sz]ation|org|bank|city|state|district|village|file|father|mother|parent|guardian|spouse|husband|wife|reference|referr|coupon|domain|website|page|channel|nick|team|group|class)/;
+const RZP_PLACEHOLDER =
+  /^(na|n\/a|none|null|undefined|test|unknown|card ?holder|customer|user|guest|name|full name|your name|-+|\.+)$/i;
+
+function cleanPersonName(raw: unknown): string | null {
+  if (typeof raw !== 'string' && typeof raw !== 'number') return null;
+  const v = String(raw).replace(/\s+/g, ' ').trim();
+  if (v.length < 2 || v.length > 60) return null;
+  if (RZP_PLACEHOLDER.test(v)) return null;
+  if (/@|https?:|www\./i.test(v)) return null; // email / URL
+  if (/\d{4,}/.test(v.replace(/[\s+\-()]/g, ''))) return null; // phone / id
+  if (!/\p{L}/u.test(v)) return null; // must contain letters
+  // "NEHA SHARMA" / "neha sharma" -> "Neha Sharma"; mixed case is kept as typed.
+  if (v === v.toUpperCase() || v === v.toLowerCase()) {
+    return v.toLowerCase().replace(/(^|[\s'-])(\p{L})/gu, (_m, p: string, c: string) => p + c.toUpperCase());
+  }
+  return v;
+}
+
+function nameFromRecord(rec: unknown): string | null {
+  if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return null;
+  const entries = Object.entries(rec as Record<string, unknown>).map(
+    ([k, v]) => [normalizeNameKey(k), v] as const,
+  );
+  const get = (keys: string[]) => {
+    for (const key of keys) {
+      const hit = entries.find(([k]) => k === key);
+      const clean = hit ? cleanPersonName(hit[1]) : null;
+      if (clean) return clean;
+    }
+    return null;
+  };
+
+  // First + last together beat a lone first name.
+  const first = get(RZP_FIRST_KEYS);
+  const last = get(RZP_LAST_KEYS);
+  const exact = get(RZP_NAME_KEYS);
+  if (exact) {
+    // A "name" field that holds only the first name gets the surname added.
+    if (last && !exact.toLowerCase().includes(last.toLowerCase()) && !exact.includes(' ')) {
+      return `${exact} ${last}`;
+    }
+    return exact;
+  }
+  if (first || last) return [first, last].filter(Boolean).join(' ');
+
+  // Any other label that mentions "name" (e.g. "Student's Full Name").
+  for (const [k, v] of entries) {
+    if (!k.includes('name') || RZP_NOT_PERSON.test(k)) continue;
+    const clean = cleanPersonName(v);
+    if (clean) return clean;
+  }
+  return null;
+}
+
+/**
+ * Best-effort buyer name for a Razorpay webhook event. Order:
+ * form fields in notes → customer object → card-holder name.
+ */
+export function findRazorpayName(payload: unknown): string | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const root = payload as Record<string, any>;
+  const p = (root.payload && typeof root.payload === 'object' ? root.payload : root) as Record<string, any>;
+  const entities = ['payment', 'order', 'payment_link', 'invoice', 'subscription', 'qr_code', 'refund']
+    .map((key) => p[key]?.entity ?? p[key])
+    .filter((e) => e && typeof e === 'object');
+
+  // 1. Notes (what the buyer typed on the Payment Page / Checkout form).
+  for (const e of entities) {
+    const hit = nameFromRecord(e.notes);
+    if (hit) return hit;
+  }
+  // 2. Customer details (Payment Links, Invoices, saved customers).
+  for (const e of entities) {
+    for (const rec of [e.customer, e.customer_details, e.billing_address, e.customer_details?.billing_address]) {
+      const hit = nameFromRecord(rec);
+      if (hit) return hit;
+    }
+    const hit = cleanPersonName(e.customer_name);
+    if (hit) return hit;
+  }
+  // 3. Card-holder name, last because it is often a parent or bank text.
+  for (const e of entities) {
+    const hit = cleanPersonName(e.card?.name);
+    if (hit) return hit;
+  }
+  return null;
+}
+
 /**
  * Smart recipient name extraction for ANY external website, form, or webhook.
  */
 export function findSmartName(payload: unknown, configuredPath?: string | null): string | null {
   if (!payload || typeof payload !== 'object') return null;
 
+  const isRzp = isRazorpayPayload(payload);
+  // A bare "name" path on a Razorpay event would suffix-match card.name
+  // first, so let the Razorpay-aware lookup handle it instead.
+  const genericNamePath =
+    !!configuredPath &&
+    ['name', 'fullname', 'customername'].includes(
+      configuredPath.replace(/^\{\{|\}\}$/g, '').trim().replace(/^webhook\./i, '').toLowerCase().replace(/[\s\-_.]/g, ''),
+    );
+
   // 1. Try configured path first
-  if (configuredPath) {
+  if (configuredPath && !(isRzp && genericNamePath)) {
     const val = extractValueByPath(payload, configuredPath);
     if (val && String(val).trim()) return String(val).trim();
   }
 
-  // 2. Try common name keys
+  // Razorpay events have a known shape; read the buyer's name from it
+  // directly instead of guessing (see findRazorpayName).
+  if (isRzp) {
+    return findRazorpayName(payload);
+  }
+
+  // 2. Full name keys, then first+last combined, then the rest.
+  for (const key of ['name', 'full_name', 'fullname']) {
+    const val = extractValueByPath(payload, key);
+    if (val && String(val).trim()) return String(val).trim();
+  }
+  {
+    const first = extractValueByPath(payload, 'first_name') || extractValueByPath(payload, 'firstname');
+    const last = extractValueByPath(payload, 'last_name') || extractValueByPath(payload, 'lastname');
+    if (first) return [first, last].filter(Boolean).join(' ').trim();
+  }
   const commonNameKeys = [
-    'name',
-    'full_name',
-    'fullname',
-    'first_name',
-    'firstname',
     'customer_name',
     'customer name',
     'client_name',
@@ -698,7 +830,7 @@ export function findSmartName(payload: unknown, configuredPath?: string | null):
     if (val && String(val).trim()) return String(val).trim();
   }
 
-  // 3. Try combining first_name + last_name
+  // 3. Only a last name was given
   const firstName = extractValueByPath(payload, 'first_name') || extractValueByPath(payload, 'firstname');
   const lastName = extractValueByPath(payload, 'last_name') || extractValueByPath(payload, 'lastname');
   if (firstName || lastName) {
@@ -1136,7 +1268,20 @@ export function extractTemplateVariables(
       if (pathOrStatic.startsWith('static:')) {
         val = pathOrStatic.slice(7).trim();
       } else {
-        val = extractValueByPath(payload, pathOrStatic) ?? '';
+        // A bare "name" mapping means "the customer's name": use the smart
+        // name (already resolved by the caller) so a Razorpay card-holder
+        // name doesn't win over the name typed on the payment form.
+        const generic = pathOrStatic
+          .replace(/^\{\{|\}\}$/g, '')
+          .trim()
+          .replace(/^webhook\./i, '')
+          .toLowerCase()
+          .replace(/[\s\-_.]/g, '');
+        if (fallbackName && ['name', 'fullname', 'customername', 'customer'].includes(generic)) {
+          val = fallbackName;
+        } else {
+          val = extractValueByPath(payload, pathOrStatic) ?? '';
+        }
 
         // If not found by direct path, try variations or fallback to name
         if (!val && fallbackName) {
@@ -1250,9 +1395,11 @@ export async function processIncomingWebhook(
   }
 
   // 5. Extract contact name with smart fallbacks
+  // A name path the user set on this trigger wins over the caller's guess.
   const name =
+    (typedTrigger.name_path ? extractValueByPath(payload, typedTrigger.name_path) : null) ||
     options.overrideRecipientName ||
-    findSmartName(payload, typedTrigger.name_path) ||
+    findSmartName(payload) ||
     undefined;
 
   // 6. Extract template variables (with fallback name support for empty fields)
