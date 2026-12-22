@@ -213,24 +213,28 @@ export function ConversationList({
       try {
         // 1. Fast Initial Load: top 60 recent chats + all unread chats + recent FB/IG chats in parallel.
         //    Does NOT bulk-download thousands of old broadcast conversations on mount.
+        //    Chats with no message yet (last_message_at NULL) sort LAST: Postgres
+        //    puts NULLs first in a DESC sort, so hundreds of empty chats used to
+        //    fill the first page and push recent WhatsApp chats out of it —
+        //    leaving the separately-loaded Instagram/Facebook chats on top.
         const [firstRes, unreadRes, socialRes] = await Promise.all([
           supabase
             .from("conversations")
             .select(CONVERSATION_SELECT)
-            .order("last_message_at", { ascending: false })
+            .order("last_message_at", { ascending: false, nullsFirst: false })
             .order("id", { ascending: false })
             .range(0, FAST_INITIAL_BATCH - 1),
           supabase
             .from("conversations")
             .select(CONVERSATION_SELECT)
             .gt("unread_count", 0)
-            .order("last_message_at", { ascending: false })
+            .order("last_message_at", { ascending: false, nullsFirst: false })
             .limit(100),
           supabase
             .from("conversations")
             .select(CONVERSATION_SELECT)
             .in("channel", ["facebook", "instagram"])
-            .order("last_message_at", { ascending: false })
+            .order("last_message_at", { ascending: false, nullsFirst: false })
             .limit(60),
         ]);
 
@@ -280,7 +284,7 @@ export function ConversationList({
                   .from("conversations")
                   .select(CONVERSATION_SELECT)
                   .in("channel", ["facebook", "instagram"])
-                  .order("last_message_at", { ascending: false })
+                  .order("last_message_at", { ascending: false, nullsFirst: false })
                   .limit(60);
                 if (!cancelled && freshSocial) {
                   const normalizedFresh = normalizeConversations(
@@ -321,7 +325,7 @@ export function ConversationList({
       const { data, error } = await supabase
         .from("conversations")
         .select(CONVERSATION_SELECT)
-        .order("last_message_at", { ascending: false })
+        .order("last_message_at", { ascending: false, nullsFirst: false })
         .order("id", { ascending: false })
         .range(from, to);
 
@@ -369,7 +373,7 @@ export function ConversationList({
             .from("conversations")
             .select(CONVERSATION_SELECT)
             .ilike("last_message_text", pattern)
-            .order("last_message_at", { ascending: false })
+            .order("last_message_at", { ascending: false, nullsFirst: false })
             .limit(40),
         ]);
 
@@ -395,7 +399,7 @@ export function ConversationList({
             .from("conversations")
             .select(CONVERSATION_SELECT)
             .in("contact_id", contactIds)
-            .order("last_message_at", { ascending: false })
+            .order("last_message_at", { ascending: false, nullsFirst: false })
             .limit(50);
 
           if (!cancelled && contactConvs) {
@@ -523,7 +527,7 @@ export function ConversationList({
             .from("conversations")
             .select(CONVERSATION_SELECT)
             .in("channel", ["facebook", "instagram"])
-            .order("last_message_at", { ascending: false })
+            .order("last_message_at", { ascending: false, nullsFirst: false })
             .limit(200);
           if (!cancelled && freshSocial) {
             const normalizedFresh = normalizeConversations(

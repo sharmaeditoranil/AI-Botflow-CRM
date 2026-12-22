@@ -683,7 +683,7 @@ function InboxPageInner() {
             .from("conversations")
             .select(CONVERSATION_SELECT)
             .eq("contact_id", deepLinkContactId)
-            .order("last_message_at", { ascending: false })
+            .order("last_message_at", { ascending: false, nullsFirst: false })
             .limit(1)
             .maybeSingle();
           if (data) {
@@ -705,7 +705,7 @@ function InboxPageInner() {
               .from("conversations")
               .select(CONVERSATION_SELECT)
               .eq("contact_id", matched.id)
-              .order("last_message_at", { ascending: false })
+              .order("last_message_at", { ascending: false, nullsFirst: false })
               .limit(1)
               .maybeSingle();
             if (data) {
