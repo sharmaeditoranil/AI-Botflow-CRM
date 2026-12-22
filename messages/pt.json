@@ -1529,7 +1529,7 @@
       "removing": "Removendo...",
       "removeBtn": "Remover membro",
       "seats": "{used} de {max} vagas em uso",
-      "seatsUnlimited": "{used} membros · vagas ilimitadas",
+      "seatsUnlimited": "{used, plural, =1 {1 membro} other {# membros}} · vagas ilimitadas",
       "seatsFull": "Todas as vagas estão em uso — faça upgrade ou remova um membro para convidar alguém.",
       "upgrade": "Upgrade"
     },

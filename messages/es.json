@@ -1529,7 +1529,7 @@
       "removing": "Quitando...",
       "removeBtn": "Quitar miembro",
       "seats": "{used} de {max} puestos en uso",
-      "seatsUnlimited": "{used} miembros · puestos ilimitados",
+      "seatsUnlimited": "{used, plural, =1 {1 miembro} other {# miembros}} · puestos ilimitados",
       "seatsFull": "Todos los puestos están en uso: mejora tu plan o elimina un miembro para invitar a alguien.",
       "upgrade": "Mejorar"
     },

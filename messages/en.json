@@ -1504,7 +1504,7 @@
       "removing": "Removing...",
       "removeBtn": "Remove member",
       "seats": "{used} of {max} seats used",
-      "seatsUnlimited": "{used} members · unlimited seats",
+      "seatsUnlimited": "{used, plural, =1 {1 member} other {# members}} · unlimited seats",
       "seatsFull": "All seats are in use — upgrade your plan or remove a member to invite someone new.",
       "upgrade": "Upgrade"
     },
