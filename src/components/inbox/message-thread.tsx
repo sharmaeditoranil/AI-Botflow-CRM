@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { PhotoOrInitials, nameInitials } from "@/components/ui/photo-or-initials";
 import { useAuth } from "@/hooks/use-auth";
 import { usePresence } from "@/hooks/use-presence";
 import { dispatchConversationRead } from "@/hooks/use-total-unread";
@@ -1019,15 +1020,12 @@ export function MessageThread({
             aria-label="View contact details"
           >
             <div className="relative flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-[#128c7e] text-sm font-bold text-white shadow-xs group-hover:ring-2 group-hover:ring-primary/40 transition-all overflow-hidden">
-              {effectiveContact?.avatar_url ? (
-                <img
-                  src={effectiveContact.avatar_url}
-                  alt={displayName}
-                  className="h-10 w-10 rounded-full object-cover"
-                />
-              ) : (
-                displayName.charAt(0).toUpperCase()
-              )}
+              <PhotoOrInitials
+                src={effectiveContact?.avatar_url}
+                alt={displayName}
+                className="h-10 w-10 rounded-full object-cover"
+                fallback={nameInitials(displayName)}
+              />
               <span
                 className={cn(
                   "absolute -bottom-0.5 -right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full ring-2 ring-card shadow-xs text-white",

@@ -294,7 +294,7 @@ export default function DashboardPage() {
           <>
             <MetricCard
               title={t('activeConversations')}
-              value={metrics.activeConversations.current.toLocaleString()}
+              value={metrics.activeConversations.current.toLocaleString('en-IN')}
               icon={MessageSquare}
               delta={{
                 sign: metrics.activeConversations.previous,
@@ -307,7 +307,7 @@ export default function DashboardPage() {
             />
             <MetricCard
               title={t('newContactsToday')}
-              value={metrics.newContactsToday.current.toLocaleString()}
+              value={metrics.newContactsToday.current.toLocaleString('en-IN')}
               icon={UserPlus}
               delta={{
                 sign:
@@ -327,7 +327,7 @@ export default function DashboardPage() {
             />
             <MetricCard
               title={t('messagesSentToday')}
-              value={metrics.messagesSentToday.current.toLocaleString()}
+              value={metrics.messagesSentToday.current.toLocaleString('en-IN')}
               icon={Send}
               delta={{
                 sign:
@@ -385,5 +385,5 @@ export default function DashboardPage() {
 function deltaLabel(delta: number, suffix: string, noChangeLabel: string): string {
   if (delta === 0) return noChangeLabel
   const sign = delta > 0 ? '+' : ''
-  return `${sign}${delta.toLocaleString()} ${suffix}`
+  return `${sign}${delta.toLocaleString('en-IN')} ${suffix}`
 }

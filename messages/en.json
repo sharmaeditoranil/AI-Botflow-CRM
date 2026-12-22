@@ -93,8 +93,8 @@
       "newContactsToday": "New Contacts Today",
       "openDealsValue": "Open Deals Value",
       "messagesSentToday": "Messages Sent Today",
-      "newTodayVsYesterday": "new today vs yesterday",
-      "vsYesterday": "vs yesterday",
+      "newTodayVsYesterday": "new chats vs this time yesterday",
+      "vsYesterday": "vs this time yesterday",
       "openDeals": "{count} open {count, plural, =1 {deal} other {deals}}",
       "noChange": "No change {suffix}"
     },
@@ -380,7 +380,8 @@
       "toastFailedDelete": "Failed to delete contact",
       "toastDeleted": "Contact deleted",
       "toastBulkFailedDelete": "Failed to delete contacts",
-      "toastBulkDeleted": "{count} contacts deleted"
+      "toastBulkDeleted": "{count} contacts deleted",
+      "actions": "Actions"
     },
     "form": {
       "addTitle": "Add Contact",
@@ -1830,12 +1831,14 @@
       "security": "Login & security",
       "appearance": "Appearance",
       "whatsapp": "WhatsApp",
+      "wa-profile": "WhatsApp Profile & About",
       "social": "Facebook & Instagram",
       "templates": "Templates",
       "quick-replies": "Quick replies",
       "fields": "Fields & tags",
       "deals": "Deals & currency",
       "members": "Team members",
+      "billing": "Subscription & Billing",
       "api": "API keys"
     },
     "groups": {

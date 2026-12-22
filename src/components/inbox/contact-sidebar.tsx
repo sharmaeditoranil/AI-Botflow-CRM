@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { PhotoOrInitials, nameInitials } from "@/components/ui/photo-or-initials";
 import { useAuth } from "@/hooks/use-auth";
 import { cn } from "@/lib/utils";
 import type { Contact, Deal, ContactNote, Tag } from "@/types";
@@ -13,7 +14,7 @@ import {
   Check,
   User,
   Tag as TagIcon,
-  DollarSign,
+  Handshake,
   StickyNote,
   Plus,
   Brain,
@@ -200,7 +201,7 @@ export function ContactSidebar({
       // 2-Way Sync: Append note to active CRM Pipeline Deal
       if (deals.length > 0) {
         const activeDeal = deals[0];
-        const updatedDealNotes = ((activeDeal as any).notes || "") + `\n[Note ${new Date().toLocaleDateString()}]: ${addedText}`;
+        const updatedDealNotes = ((activeDeal as any).notes || "") + `\n[Note ${new Date().toLocaleDateString('en-IN')}]: ${addedText}`;
         supabase
           .from("deals")
           .update({ notes: updatedDealNotes })
@@ -270,9 +271,9 @@ export function ContactSidebar({
       let initialNotes = "Created from Inbox chat.";
       if (notes && notes.length > 0) {
         const existingNotesCompiled = notes
-          .map((n) => `[Note ${new Date(n.created_at).toLocaleDateString()}]: ${n.note_text}`)
+          .map((n) => `[Note ${new Date(n.created_at).toLocaleDateString('en-IN')}]: ${n.note_text}`)
           .join("\n");
-        initialNotes = `${existingNotesCompiled}\n[Note ${new Date().toLocaleDateString()}]: Created from Inbox chat.`;
+        initialNotes = `${existingNotesCompiled}\n[Note ${new Date().toLocaleDateString('en-IN')}]: Created from Inbox chat.`;
       }
 
       const result = await findAndMergeOrCreateDeal(supabase, {
@@ -436,7 +437,7 @@ export function ContactSidebar({
   }
 
   const displayName = contact.name || contactHandle(contact);
-  const initials = displayName.charAt(0).toUpperCase();
+  const initials = nameInitials(displayName);
 
   const isOptedOut = liveContact?.is_opted_out ?? contact.is_opted_out;
   const leadStatus = liveContact?.lead_status ?? contact.lead_status ?? 'new';
@@ -466,16 +467,13 @@ export function ContactSidebar({
       <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-4 overscroll-y-contain [touch-action:pan-y] [-webkit-overflow-scrolling:touch] [scrollbar-width:thin]">
           {/* Contact Info */}
           <div className="flex flex-col items-center text-center">
-            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-muted text-lg font-semibold text-foreground">
-              {contact.avatar_url ? (
-                <img
-                  src={contact.avatar_url}
-                  alt={displayName}
-                  className="h-16 w-16 rounded-full object-cover"
-                />
-              ) : (
-                initials
-              )}
+            <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-full bg-muted text-lg font-semibold text-foreground">
+              <PhotoOrInitials
+                src={contact.avatar_url}
+                alt={displayName}
+                className="h-16 w-16 rounded-full object-cover"
+                fallback={initials}
+              />
             </div>
             <h3 className="mt-3 text-sm font-semibold text-foreground">
               {displayName}
@@ -603,15 +601,15 @@ export function ContactSidebar({
           <div>
             <div className="flex items-center justify-between px-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">
               <span className="flex items-center gap-2">
-                <DollarSign className="h-3 w-3" />
+                <Handshake className="h-3 w-3" />
                 {tSidebar("deals")}
               </span>
               <button
                 type="button"
                 onClick={handleCreateDeal}
-                className="text-[11px] text-primary hover:underline flex items-center gap-1 lowercase font-normal"
+                className="text-[11px] text-primary hover:underline flex items-center gap-1 normal-case tracking-normal font-medium"
               >
-                <Plus className="h-3 w-3" /> Add Deal
+                <Plus className="h-3 w-3" /> Add deal
               </button>
             </div>
             <div className="mt-2 space-y-2">
@@ -625,7 +623,7 @@ export function ContactSidebar({
                     className="text-xs h-7 gap-1 border-primary/30 text-primary hover:bg-primary/10"
                   >
                     <Plus className="h-3 w-3" />
-                    + Add to Pipeline
+                    Add to Pipeline
                   </Button>
                 </div>
               ) : (

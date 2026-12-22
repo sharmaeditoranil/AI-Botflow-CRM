@@ -50,3 +50,6 @@ next-env.d.ts
 # Desktop app (Electron) build output
 desktop-app/node_modules/
 desktop-app/dist/
+
+# QA crawl output (screenshots contain real data)
+qa/out/

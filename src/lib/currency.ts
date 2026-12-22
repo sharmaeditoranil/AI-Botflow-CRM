@@ -64,8 +64,11 @@ export function formatCurrency(
 ): string {
   const code = (currency || DEFAULT_CURRENCY).trim();
   const amount = Number(value) || 0;
+  // Rupees read in lakh grouping (₹5,80,000), the same as the rest of the
+  // app; other currencies follow the browser's locale.
+  const locale = code === "INR" ? "en-IN" : undefined;
   try {
-    return new Intl.NumberFormat(undefined, {
+    return new Intl.NumberFormat(locale, {
       style: "currency",
       currency: code,
       minimumFractionDigits: 0,
@@ -91,6 +94,12 @@ export function formatCurrencyShort(
 ): string {
   const code = currency || DEFAULT_CURRENCY;
   const symbol = CURRENCIES.find((c) => c.code === code)?.symbol ?? `${code} `;
+  if (code === "INR") {
+    // ₹5.8L / ₹1.2Cr reads naturally for Indian amounts.
+    const v = Number(value || 0);
+    if (v >= 10_000_000) return `${symbol}${trimZero(v / 10_000_000)}Cr`;
+    if (v >= 100_000) return `${symbol}${trimZero(v / 100_000)}L`;
+  }
   return `${symbol}${formatCompactNumber(value)}`;
 }
 
@@ -99,6 +108,10 @@ export function formatCurrencyShort(
  * 1_200_000 → "1.2M", 900 → "900". The unit-less core shared with
  * {@link formatCurrencyShort}.
  */
+function trimZero(n: number): string {
+  return n.toFixed(1).replace(/\.0$/, "");
+}
+
 export function formatCompactNumber(value: number): string {
   const v = Number(value || 0);
   if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;

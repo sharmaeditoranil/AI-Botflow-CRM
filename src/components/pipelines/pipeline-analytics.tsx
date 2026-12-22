@@ -20,10 +20,13 @@ import {
 import { useAuth } from "@/hooks/use-auth";
 import { formatCurrency } from "@/lib/currency";
 import { useTranslations } from "next-intl";
+import { cn } from "@/lib/utils";
 
 interface PipelineAnalyticsProps {
   stages: PipelineStage[];
   deals: Deal[];
+  /** Deals are still loading page by page; totals are partial. */
+  loading?: boolean;
 }
 
 /**
@@ -46,7 +49,7 @@ function computeStageProbability(
   return 0.1 + t * (0.9 - 0.1);
 }
 
-export function PipelineAnalytics({ stages, deals }: PipelineAnalyticsProps) {
+export function PipelineAnalytics({ stages, deals, loading = false }: PipelineAnalyticsProps) {
   const t = useTranslations("Pipelines.analytics");
   const { defaultCurrency } = useAuth();
   const sortedStages = useMemo(
@@ -99,9 +102,10 @@ export function PipelineAnalytics({ stages, deals }: PipelineAnalyticsProps) {
         <Metric
           icon={<BarChart3 className="h-4 w-4 text-muted-foreground" />}
           label={t("totalDeals")}
-          value={String(stats.totalCount)}
+          value={loading ? `${stats.totalCount}+` : String(stats.totalCount)}
           tooltip={t("totalDealsTooltip")}
           t={t}
+          loading={loading}
         />
         <Metric
           icon={<DollarSign className="h-4 w-4 text-primary" />}
@@ -109,6 +113,7 @@ export function PipelineAnalytics({ stages, deals }: PipelineAnalyticsProps) {
           value={formatCurrency(stats.totalValue, defaultCurrency)}
           tooltip={t("pipelineValueTooltip")}
           t={t}
+          loading={loading}
         />
         <Metric
           icon={<Target className="h-4 w-4 text-blue-400" />}
@@ -116,6 +121,7 @@ export function PipelineAnalytics({ stages, deals }: PipelineAnalyticsProps) {
           value={formatCurrency(stats.avgValue, defaultCurrency)}
           tooltip={t("avgDealSizeTooltip")}
           t={t}
+          loading={loading}
         />
         <Metric
           icon={<TrendingUp className="h-4 w-4 text-purple-400" />}
@@ -123,6 +129,7 @@ export function PipelineAnalytics({ stages, deals }: PipelineAnalyticsProps) {
           value={formatCurrency(stats.weightedValue, defaultCurrency)}
           tooltip={t("weightedValueTooltip")}
           t={t}
+          loading={loading}
         />
         <Metric
           icon={<Trophy className="h-4 w-4 text-primary" />}
@@ -130,6 +137,7 @@ export function PipelineAnalytics({ stages, deals }: PipelineAnalyticsProps) {
           value={String(stats.wonThisMonth)}
           tooltip={t("wonThisMonthTooltip")}
           t={t}
+          loading={loading}
         />
         <Metric
           icon={<XCircle className="h-4 w-4 text-red-400" />}
@@ -137,6 +145,7 @@ export function PipelineAnalytics({ stages, deals }: PipelineAnalyticsProps) {
           value={String(stats.lostThisMonth)}
           tooltip={t("lostThisMonthTooltip")}
           t={t}
+          loading={loading}
         />
       </div>
     </TooltipProvider>
@@ -149,6 +158,7 @@ function Metric({
   value,
   tooltip,
   t,
+  loading = false,
 }: {
   icon: React.ReactNode;
   label: string;
@@ -156,6 +166,7 @@ function Metric({
   tooltip: string;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   t: any;
+  loading?: boolean;
 }) {
   return (
     <div className="rounded-lg bg-muted/50 p-3">
@@ -179,7 +190,12 @@ function Metric({
           </TooltipContent>
         </Tooltip>
       </div>
-      <p className="mt-1 text-base font-semibold text-foreground">{value}</p>
+      <p
+        className={cn("mt-1 text-base font-semibold text-foreground tabular-nums", loading && "animate-pulse opacity-70")}
+        aria-busy={loading || undefined}
+      >
+        {value}
+      </p>
     </div>
   );
 }

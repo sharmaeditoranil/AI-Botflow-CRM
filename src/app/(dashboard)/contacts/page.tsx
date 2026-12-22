@@ -571,7 +571,13 @@ export default function ContactsPage() {
             </div>
 
             {/* Right: 3 Clear Stat Boxes (Plan Limit | Used | Remaining) + Upgrade Link */}
-            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+            {/* On phones the stat boxes only show when the limit matters
+                (near/over it); otherwise the one-line summary is enough. */}
+            <div
+              className={`${
+                isAtOrOverContactLimit || isNearContactLimit ? 'flex' : 'hidden sm:flex'
+              } flex-wrap items-center gap-2.5 sm:gap-3`}
+            >
               {/* Total Plan Limit */}
               <div className="flex-1 sm:flex-initial min-w-[110px] rounded-xl border border-border/80 bg-background/70 px-3.5 py-2">
                 <span className="block text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -641,7 +647,11 @@ export default function ContactsPage() {
                 style={{ width: `${Math.max(activeUsedContacts > 0 ? 2 : 0, activeUsedPercent)}%` }}
               />
             </div>
-            <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+            <div
+              className={`${
+                isAtOrOverContactLimit || isNearContactLimit ? 'flex' : 'hidden sm:flex'
+              } items-center justify-between text-[11px] text-muted-foreground`}
+            >
               <span>
                 Used: <strong className="text-foreground">{activeUsedContacts.toLocaleString('en-IN')}</strong> ({activeUsedPercent}%)
               </span>
@@ -978,6 +988,8 @@ export default function ContactsPage() {
                               variant="ghost"
                               size="icon-sm"
                               className="text-muted-foreground hover:text-foreground"
+                              aria-label={t('actions')}
+                              title={t('actions')}
                               onClick={(e) => e.stopPropagation()}
                             />
                           }

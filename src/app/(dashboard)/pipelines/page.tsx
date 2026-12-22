@@ -58,6 +58,8 @@ export default function PipelinesPage() {
   const [selectedPipelineId, setSelectedPipelineId] = useState<string>("");
   const [stages, setStages] = useState<PipelineStage[]>([]);
   const [deals, setDeals] = useState<Deal[]>([]);
+  // True while deals are still arriving page by page; the stats show "N+".
+  const [dealsLoading, setDealsLoading] = useState(false);
   const [loading, setLoading] = useState(true);
 
   // Dialog / sheet state
@@ -390,10 +392,13 @@ export default function PipelinesPage() {
       if (cancelled) return;
       setStages(s);
       stagesSet = true;
-      await loadDeals(selectedPipelineId, (all) => {
+      setDealsLoading(true);
+      await loadDeals(selectedPipelineId, (all, done) => {
         if (cancelled || !stagesSet) return;
         setDeals(all);
+        if (done) setDealsLoading(false);
       });
+      if (!cancelled) setDealsLoading(false);
     })();
     return () => {
       cancelled = true;
@@ -677,7 +682,7 @@ export default function PipelinesPage() {
               <p className="text-xs text-muted-foreground line-clamp-2">
                 {dealsEnabled
                   ? "AI qualifies high-intent WhatsApp/IG chats & adds or updates deals in pipeline."
-                  : "Automatic deals disabled. Leads are only added when you click '+ Add Deal'."}
+                  : "Automatic deals disabled. Leads are only added when you click 'Add Deal'."}
               </p>
             </div>
           </div>
@@ -799,7 +804,7 @@ export default function PipelinesPage() {
         </div>
       ) : (
         <>
-          <PipelineAnalytics stages={stages} deals={deals} />
+          <PipelineAnalytics stages={stages} deals={deals} loading={dealsLoading} />
 
           {/* Lead Search & Date Filter Bar */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-2.5 rounded-xl border border-border/80 bg-card/60 backdrop-blur-xs">

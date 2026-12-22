@@ -118,8 +118,8 @@
       "newContactsToday": "오늘의 신규 연락처",
       "openDealsValue": "진행 중인 딜 금액",
       "messagesSentToday": "오늘 보낸 메시지",
-      "newTodayVsYesterday": "어제 대비 신규",
-      "vsYesterday": "어제 대비",
+      "newTodayVsYesterday": "어제 같은 시간 대비 신규 대화",
+      "vsYesterday": "어제 같은 시간 대비",
       "openDeals": "진행 중인 딜 {count}건",
       "noChange": "변동 없음 {suffix}"
     },
@@ -405,7 +405,8 @@
       "toastFailedDelete": "연락처를 삭제하지 못했습니다",
       "toastDeleted": "연락처가 삭제되었습니다",
       "toastBulkFailedDelete": "연락처를 삭제하지 못했습니다",
-      "toastBulkDeleted": "연락처 {count}개가 삭제되었습니다"
+      "toastBulkDeleted": "연락처 {count}개가 삭제되었습니다",
+      "actions": "작업"
     },
     "form": {
       "addTitle": "연락처 추가",
@@ -1855,12 +1856,14 @@
       "security": "로그인 & 보안",
       "appearance": "화면 설정",
       "whatsapp": "WhatsApp",
+      "wa-profile": "WhatsApp 프로필 및 정보",
       "social": "Facebook 및 Instagram",
       "templates": "템플릿",
       "quick-replies": "빠른 답장",
       "fields": "필드 & 태그",
       "deals": "딜 & 통화",
       "members": "팀원",
+      "billing": "구독 및 결제",
       "api": "API 키"
     },
     "groups": {

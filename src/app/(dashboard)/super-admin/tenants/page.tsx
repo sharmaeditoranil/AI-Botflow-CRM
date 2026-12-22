@@ -1,5 +1,6 @@
 'use client';
 
+import { formatDisplayDate } from "@/lib/utils";
 import { useState, useEffect } from 'react';
 import { toast } from 'sonner';
 import {
@@ -368,7 +369,7 @@ export default function SuperAdminTenantsPage() {
                         )}
                       </td>
                       <td className="py-3.5 text-muted-foreground">
-                        {new Date(tenant.createdAt).toLocaleDateString()}
+                        {formatDisplayDate(tenant.createdAt)}
                       </td>
                       <td className="py-3.5 text-right">
                         <div className="flex items-center justify-end gap-1.5">

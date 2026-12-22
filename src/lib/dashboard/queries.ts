@@ -33,6 +33,10 @@ type DB = SupabaseClient
 export async function loadMetrics(db: DB): Promise<MetricsBundle> {
   const todayStart = startOfLocalDay().toISOString()
   const yesterdayStart = daysAgoStart(1).toISOString()
+  // Compare today-so-far with yesterday up to the same clock time, so the
+  // cards don't show a red "down" every morning just because the day has
+  // only started.
+  const sameTimeYesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
 
   const [
     openConvCur,
@@ -55,13 +59,13 @@ export async function loadMetrics(db: DB): Promise<MetricsBundle> {
       .select('id', { count: 'exact', head: true })
       .eq('status', 'open')
       .gte('created_at', yesterdayStart)
-      .lt('created_at', todayStart),
+      .lt('created_at', sameTimeYesterday),
     db.from('contacts').select('id', { count: 'exact', head: true }).gte('created_at', todayStart),
     db
       .from('contacts')
       .select('id', { count: 'exact', head: true })
       .gte('created_at', yesterdayStart)
-      .lt('created_at', todayStart),
+      .lt('created_at', sameTimeYesterday),
     // Every open deal, not PostgREST's first 1,000.
     fetchAllRows<{ value: number | null }>((from, to) =>
       db.from('deals').select('value').eq('status', 'open').order('id').range(from, to),
@@ -76,7 +80,7 @@ export async function loadMetrics(db: DB): Promise<MetricsBundle> {
       .select('id', { count: 'exact', head: true })
       .eq('sender_type', 'agent')
       .gte('created_at', yesterdayStart)
-      .lt('created_at', todayStart),
+      .lt('created_at', sameTimeYesterday),
   ])
 
   const openDealsRows = (openDeals.data ?? []) as { value: number | null }[]

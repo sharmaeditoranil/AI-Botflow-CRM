@@ -1,5 +1,6 @@
 'use client';
 
+import { formatDisplayDate } from "@/lib/utils";
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
@@ -364,7 +365,7 @@ export default function BroadcastDetailPage() {
               </span>
               <span>-</span>
               <span>
-                {t('createdAt', { date: new Date(broadcast.created_at).toLocaleDateString() })}
+                {t('createdAt', { date: formatDisplayDate(broadcast.created_at) })}
               </span>
             </div>
           </div>

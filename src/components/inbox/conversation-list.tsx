@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { PhotoOrInitials, nameInitials } from "@/components/ui/photo-or-initials";
 import {
   CONVERSATION_SELECT,
   matchesContactFilters,
@@ -762,6 +763,8 @@ export function ConversationList({
                 ? "bg-[#00a884]/20 text-[#00a884] font-bold border border-[#00a884]/40"
                 : "bg-[#202c33] text-[#aebac1] hover:bg-[#2a3942] lg:border-border/40 lg:bg-muted/70 lg:text-muted-foreground"
             )}
+            aria-label="Filter by channel"
+            title="Filter by channel"
           >
             {platformFilter === "all" ? (
               <span className="flex items-center gap-1">
@@ -1113,13 +1116,7 @@ function ConversationItem({
     (conversation as unknown as { contact_phone?: string; phone_number?: string }).contact_phone ||
     (conversation as unknown as { contact_phone?: string; phone_number?: string }).phone_number ||
     t("unknownContact");
-  const initials =
-    displayName
-      .split(" ")
-      .map((w: string) => w[0])
-      .slice(0, 2)
-      .join("")
-      .toUpperCase() || "WA";
+  const initials = nameInitials(displayName, "WA");
   const channel = conversation.channel || "whatsapp";
 
   const handleClick = useCallback(() => {
@@ -1147,19 +1144,16 @@ function ConversationItem({
         <div className="relative shrink-0">
           <div
             className={cn(
-              "flex h-12 w-12 items-center justify-center rounded-full font-bold text-sm tracking-wide shadow-xs select-none",
-              contact?.avatar_url ? "bg-muted" : avatarBg
+              "flex h-12 w-12 items-center justify-center overflow-hidden rounded-full font-bold text-sm tracking-wide shadow-xs select-none",
+              avatarBg
             )}
           >
-            {contact?.avatar_url ? (
-              <img
-                src={contact.avatar_url}
-                alt={displayName}
-                className="h-12 w-12 rounded-full object-cover"
-              />
-            ) : (
-              <span>{initials}</span>
-            )}
+            <PhotoOrInitials
+              src={contact?.avatar_url}
+              alt={displayName}
+              className="h-12 w-12 rounded-full object-cover"
+              fallback={<span>{initials}</span>}
+            />
           </div>
           {/* Overlapping channel badge at bottom right of avatar */}
           <span

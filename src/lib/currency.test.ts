@@ -47,6 +47,12 @@ describe("formatCurrency", () => {
   });
 });
 
+describe("formatCurrency INR grouping", () => {
+  it("groups rupees in lakhs", () => {
+    expect(formatCurrency(580000, "INR")).toBe("₹5,80,000");
+  });
+});
+
 describe("formatCurrencyShort", () => {
   it("abbreviates millions and thousands with the currency symbol", () => {
     expect(formatCurrencyShort(2_500_000, "USD")).toBe("$2.5M");
@@ -57,6 +63,12 @@ describe("formatCurrencyShort", () => {
   it("uses the matching symbol for non-USD currencies", () => {
     expect(formatCurrencyShort(1_000, "EUR")).toBe("€1.0k");
     expect(formatCurrencyShort(1_000, "INR")).toBe("₹1.0k");
+  });
+
+  it("uses lakh / crore for large rupee amounts", () => {
+    expect(formatCurrencyShort(580_000, "INR")).toBe("₹5.8L");
+    expect(formatCurrencyShort(100_000, "INR")).toBe("₹1L");
+    expect(formatCurrencyShort(25_000_000, "INR")).toBe("₹2.5Cr");
   });
 
   it("falls back to the code prefix for unknown currencies (no throw)", () => {

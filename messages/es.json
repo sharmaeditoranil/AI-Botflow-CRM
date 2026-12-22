@@ -118,8 +118,8 @@
       "newContactsToday": "Contactos nuevos hoy",
       "openDealsValue": "Valor de negocios abiertos",
       "messagesSentToday": "Mensajes enviados hoy",
-      "newTodayVsYesterday": "nuevos hoy vs. ayer",
-      "vsYesterday": "vs. ayer",
+      "newTodayVsYesterday": "chats nuevos vs. ayer a esta hora",
+      "vsYesterday": "vs. ayer a esta hora",
       "openDeals": "{count} {count, plural, =1 {negocio abierto} other {negocios abiertos}}",
       "noChange": "Sin cambios {suffix}"
     },
@@ -405,7 +405,8 @@
       "toastFailedDelete": "Error al eliminar el contacto",
       "toastDeleted": "Contacto eliminado",
       "toastBulkFailedDelete": "Error al eliminar los contactos",
-      "toastBulkDeleted": "{count} contactos eliminados"
+      "toastBulkDeleted": "{count} contactos eliminados",
+      "actions": "Acciones"
     },
     "form": {
       "addTitle": "Agregar contacto",
@@ -1855,12 +1856,14 @@
       "security": "Acceso y seguridad",
       "appearance": "Apariencia",
       "whatsapp": "WhatsApp",
+      "wa-profile": "Perfil y Info de WhatsApp",
       "social": "Facebook e Instagram",
       "templates": "Plantillas",
       "quick-replies": "Respuestas rápidas",
       "fields": "Campos y etiquetas",
       "deals": "Negocios y moneda",
       "members": "Miembros del equipo",
+      "billing": "Suscripción y facturación",
       "api": "Claves de API"
     },
     "groups": {

@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDisplayDate } from "@/lib/utils";
 import { useState, useEffect, useCallback } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -87,7 +88,7 @@ export function GmbReviews() {
           location_id: r.location_id,
           name: r.reviewer_name || "Google User",
           rating: r.star_rating || 5,
-          date: r.review_timestamp ? new Date(r.review_timestamp).toLocaleDateString() : "Recently",
+          date: r.review_timestamp ? formatDisplayDate(r.review_timestamp) : "Recently",
           comment: r.comment || "",
           sentiment: r.sentiment || (r.star_rating >= 4 ? "positive" : r.star_rating === 3 ? "neutral" : "negative"),
           replied: r.is_replied ?? !!(r.reply_text || r.review_reply),

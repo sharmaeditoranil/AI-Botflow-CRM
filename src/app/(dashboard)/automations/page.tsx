@@ -178,7 +178,7 @@ export default function AutomationsPage() {
             className="bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs sm:text-sm shadow-sm flex items-center gap-1.5"
           >
             <Webhook className="h-4 w-4" />
-            + New Webhook Bot
+            New Webhook Bot
           </Button>
 
           {/* Create Workflow Button */}

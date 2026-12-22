@@ -10,3 +10,12 @@ export function formatLimit(limit: number | null | undefined): string {
   if (isUnlimited(limit)) return 'Unlimited';
   return (limit ?? 0).toLocaleString('en-IN');
 }
+
+/**
+ * Team seats and automations are small counts; plans store 999 there to mean
+ * "no limit" (999999 is used for contacts/broadcasts). Map it to UNLIMITED_AT
+ * so the UI shows "Unlimited" instead of "1 / 999".
+ */
+export function smallCountLimit(limit: number): number {
+  return limit >= 999 ? UNLIMITED_AT : limit;
+}

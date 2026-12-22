@@ -1,7 +1,8 @@
 'use client';
 
+import { formatDisplayDate } from "@/lib/utils";
 import { useState, useEffect } from 'react';
-import { formatLimit, isUnlimited } from '@/lib/billing/unlimited';
+import { formatLimit, isUnlimited, smallCountLimit } from '@/lib/billing/unlimited';
 import { calculateGst, formatInr, invoiceFigures } from '@/lib/billing/gst';
 import { PURCHASE_UNAVAILABLE_MESSAGE } from '@/lib/native-app';
 import { toast } from 'sonner';
@@ -442,7 +443,7 @@ export function BillingPanel() {
                       : 'Your Free Trial has expired'}
                   </span>
                   <span className="hidden sm:inline text-amber-300/80 ml-2">
-                    (Ends on {new Date(subscription.trial_ends_at).toLocaleDateString()}).
+                    (Ends on {formatDisplayDate(subscription.trial_ends_at)}).
                   </span>
                   <span data-store-hide className="block text-xs text-amber-300/80 mt-0.5">
                     Upgrade anytime to keep your broadcasts, WhatsApp numbers, and automated flows running without interruption.
@@ -532,7 +533,7 @@ export function BillingPanel() {
               {/* Team Members */}
               {(() => {
                 const usedT = usage?.team_members || 1;
-                const maxT = currentPlan?.max_team_members || 2;
+                const maxT = smallCountLimit(currentPlan?.max_team_members || 2);
                 const remT = Math.max(0, maxT - usedT);
                 const pctT = isUnlimited(maxT) ? 0 : getPercent(usedT, maxT);
                 return (
@@ -562,7 +563,7 @@ export function BillingPanel() {
               {/* Automations */}
               {(() => {
                 const usedA = (usage?.automations || 0) + (usage?.flows || 0);
-                const maxA = currentPlan?.max_automations || 5;
+                const maxA = smallCountLimit(currentPlan?.max_automations || 5);
                 const remA = Math.max(0, maxA - usedA);
                 const pctA = isUnlimited(maxA) ? 0 : getPercent(usedA, maxA);
                 return (
