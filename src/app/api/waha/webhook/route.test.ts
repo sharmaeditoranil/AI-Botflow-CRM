@@ -1,155 +1,119 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { POST } from './route';
 
-// Mock dependencies
-const mockUpdate = vi.fn().mockReturnThis();
-const mockEq = vi.fn().mockReturnThis();
-const mockSelect = vi.fn().mockReturnThis();
-const mockOrder = vi.fn().mockReturnThis();
-const mockLimit = vi.fn().mockReturnThis();
-const mockMaybeSingle = vi.fn();
+// The route ACKs WAHA immediately ({ status: 'accepted' }) and applies the
+// delivery-status change in a background queue, so the tests assert the
+// HTTP reply first and then wait for the queued DB work.
 
+const mockUpdate = vi.fn();
 let mockMessageRow: any = null;
-let mockRecipientRow: any = null;
 
 vi.mock('@/lib/automations/admin-client', () => ({
   supabaseAdmin: () => ({
     from: vi.fn((table: string) => {
+      if (table === 'whatsapp_config') {
+        // The session is linked to a CRM account.
+        const q: any = {
+          select: () => q,
+          eq: () => q,
+          maybeSingle: async () => ({ data: { id: 'cfg-1', account_id: 'acct-1' }, error: null }),
+        };
+        return q;
+      }
       if (table === 'messages') {
         return {
-          select: mockSelect.mockReturnValue({
-            eq: mockEq.mockImplementation((col: string, val: string) => ({
-              order: mockOrder.mockReturnValue({
-                limit: mockLimit.mockReturnValue({
-                  maybeSingle: mockMaybeSingle.mockImplementation(async () => ({
-                    data: mockMessageRow,
-                    error: null,
-                  })),
+          select: () => ({
+            eq: () => ({
+              order: () => ({
+                limit: () => ({
+                  maybeSingle: async () => ({ data: mockMessageRow, error: null }),
                 }),
               }),
-            })),
+            }),
           }),
-          update: mockUpdate.mockReturnValue({
-            eq: vi.fn().mockResolvedValue({ error: null }),
-          }),
+          update: (values: Record<string, unknown>) => {
+            mockUpdate(values);
+            return { eq: async () => ({ error: null }) };
+          },
         };
       }
       if (table === 'broadcast_recipients') {
         return {
-          select: vi.fn().mockReturnValue({
-            eq: vi.fn().mockReturnValue({
-              maybeSingle: vi.fn().mockResolvedValue({ data: mockRecipientRow }),
-            }),
-          }),
-          update: vi.fn().mockReturnValue({
-            eq: vi.fn().mockResolvedValue({ error: null }),
-          }),
+          select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null }) }) }),
+          update: () => ({ eq: async () => ({ error: null }) }),
         };
       }
-      return {
-        select: vi.fn().mockReturnThis(),
-        update: vi.fn().mockReturnThis(),
-        insert: vi.fn().mockReturnThis(),
-        eq: vi.fn().mockReturnThis(),
-        maybeSingle: vi.fn().mockResolvedValue({ data: null }),
+      const q: any = {
+        select: () => q,
+        update: () => q,
+        insert: () => q,
+        eq: () => q,
+        maybeSingle: async () => ({ data: null }),
       };
+      return q;
     }),
   }),
 }));
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Wait until the background queue has made `n` message updates (or time out). */
+async function settle(expectUpdates: number) {
+  for (let i = 0; i < 50 && mockUpdate.mock.calls.length < expectUpdates; i++) await sleep(5);
+  await sleep(20);
+}
+
+// Each test uses its own session, so the route's per-session caches and
+// duplicate-ack guard don't carry over between tests.
+let n = 0;
+function ackRequest(ack: number, ackName: string, id = '3EB023F48C6') {
+  n += 1;
+  return new Request('http://localhost:3000/api/waha/webhook', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      event: 'message.ack',
+      session: `web_session_test_${n}`,
+      payload: { id, fromMe: true, ack, ackName },
+    }),
+  });
+}
+
 describe('WAHA Webhook Route - message.ack', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    mockUpdate.mockClear();
     mockMessageRow = {
       id: 'msg-uuid-1',
       conversation_id: 'conv-1',
       message_id: '3EB023F48C6',
       status: 'sent',
     };
-    mockRecipientRow = null;
   });
 
   it('updates message status to delivered on ack: 2', async () => {
-    const req = new Request('http://localhost:3000/api/waha/webhook', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        event: 'message.ack',
-        session: 'web_session_123',
-        payload: {
-          id: 'true_919939967431@c.us_3EB023F48C6',
-          fromMe: true,
-          ack: 2,
-          ackName: 'DEVICE',
-        },
-      }),
-    });
-
-    const res = await POST(req);
+    const res = await POST(ackRequest(2, 'DEVICE', 'true_919939967431@c.us_3EB023F48C6'));
     expect(res.status).toBe(200);
-    const data = await res.json();
-    expect(data.status).toBe('ok');
-    expect(data.newStatus).toBe('delivered');
-    expect(mockUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        status: 'delivered',
-      })
-    );
+    expect((await res.json()).status).toBe('accepted');
+
+    await settle(1);
+    expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ status: 'delivered' }));
   });
 
   it('updates message status to read on ack: 3 (blue tick)', async () => {
     mockMessageRow.status = 'delivered';
+    const res = await POST(ackRequest(3, 'READ'));
+    expect((await res.json()).status).toBe('accepted');
 
-    const req = new Request('http://localhost:3000/api/waha/webhook', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        event: 'message.ack',
-        session: 'web_session_123',
-        payload: {
-          id: '3EB023F48C6',
-          fromMe: true,
-          ack: 3,
-          ackName: 'READ',
-        },
-      }),
-    });
-
-    const res = await POST(req);
-    expect(res.status).toBe(200);
-    const data = await res.json();
-    expect(data.status).toBe('ok');
-    expect(data.newStatus).toBe('read');
-    expect(mockUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        status: 'read',
-      })
-    );
+    await settle(1);
+    expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ status: 'read' }));
   });
 
   it('does not downgrade status if message is already read', async () => {
     mockMessageRow.status = 'read';
+    const res = await POST(ackRequest(2, 'DEVICE'));
+    expect((await res.json()).status).toBe('accepted');
 
-    const req = new Request('http://localhost:3000/api/waha/webhook', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        event: 'message.ack',
-        session: 'web_session_123',
-        payload: {
-          id: '3EB023F48C6',
-          fromMe: true,
-          ack: 2,
-          ackName: 'DEVICE',
-        },
-      }),
-    });
-
-    const res = await POST(req);
-    expect(res.status).toBe(200);
-    const data = await res.json();
-    expect(data.status).toBe('status_already_advanced');
-    expect(data.current).toBe('read');
+    await settle(0);
     expect(mockUpdate).not.toHaveBeenCalled();
   });
 });

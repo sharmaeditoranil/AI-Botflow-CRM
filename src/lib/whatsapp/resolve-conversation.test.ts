@@ -30,10 +30,14 @@ interface Script {
 }
 
 function makeDb(script: Script): SupabaseClient {
-  let table = '';
-  let mode: 'select' | 'insert' | 'update' = 'select';
   let likeCalls = 0;
   let convLookupCalls = 0;
+
+  // One builder per `from()` call: the code under test runs several
+  // lookups in parallel (Promise.all), so a single shared builder would
+  // let one query's table/mode leak into another.
+  const makeBuilder = (table: string) => {
+  let mode: 'select' | 'insert' | 'update' = 'select';
   // The adopt-legacy lookup (`.is('whatsapp_config_id', null)`, 057)
   // never matches here and isn't counted as a lookup attempt.
   let legacyLookup = false;
@@ -121,12 +125,11 @@ function makeDb(script: Script): SupabaseClient {
       }),
   };
 
+  return builder;
+  };
+
   return {
-    from: (t: string) => {
-      table = t;
-      mode = 'select';
-      return builder;
-    },
+    from: (t: string) => makeBuilder(t),
   } as unknown as SupabaseClient;
 }
 
