@@ -6,7 +6,7 @@ import { generateWithAdminAi } from '@/lib/ai/admin-ai';
 import { buildConversationContext } from '@/lib/ai/context';
 import { detectScript, LANGUAGE_MIRROR_RULE } from '@/lib/ai/language';
 import { getCurrentAccount, toErrorResponse } from '@/lib/auth/account';
-import { followupDateString, formatFollowupMoment } from '@/lib/ai/followup-time';
+import { followupDateString, formatFollowupMoment, isDateOnlyFollowupHour } from '@/lib/ai/followup-time';
 import { followupBlock } from '@/lib/ai/followup-guard';
 import { getWhatsAppNumberForConversation } from '@/lib/whatsapp/numbers';
 
@@ -73,12 +73,13 @@ export async function POST(req: NextRequest) {
     } else {
       // Automatic runner: deals with AI follow-up enabled that are due — at
       // the exact moment the customer asked for (ai_followup_at, 058), else
-      // on/after their follow-up day.
-      query = query
-        .eq('ai_followup_enabled', true)
-        .or(
-          `ai_followup_at.lte."${now.toISOString()}",and(ai_followup_at.is.null,expected_close_date.lte.${todayStr})`,
-        );
+      // on/after their follow-up day, during the day (10:00–21:00 IST).
+      query = query.eq('ai_followup_enabled', true);
+      query = isDateOnlyFollowupHour(now)
+        ? query.or(
+            `ai_followup_at.lte."${now.toISOString()}",and(ai_followup_at.is.null,expected_close_date.lte.${todayStr})`,
+          )
+        : query.lte('ai_followup_at', now.toISOString());
     }
 
     // Accounts that switched automatic AI follow-ups off (Pipelines page).

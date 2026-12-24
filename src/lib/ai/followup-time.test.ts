@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   acceptFollowupAt,
   followupDateString,
+  isDateOnlyFollowupHour,
   parseFollowupFromText,
 } from './followup-time'
 
@@ -80,5 +81,16 @@ describe('followupDateString', () => {
     // 23:30 IST on the 4th is still the 4th in IST (18:00Z).
     expect(followupDateString(new Date(ist('2026-11-04T23:30:00')))).toBe('2026-11-04')
     expect(followupDateString(new Date('2026-11-04T19:00:00Z'))).toBe('2026-11-05')
+  })
+})
+
+describe('isDateOnlyFollowupHour', () => {
+  const at = (time: string) => isDateOnlyFollowupHour(new Date(`2026-11-04T${time}+05:30`))
+  it('is closed at night and opens at 10:00 IST', () => {
+    expect(at('00:01:00')).toBe(false)
+    expect(at('09:59:00')).toBe(false)
+    expect(at('10:00:00')).toBe(true)
+    expect(at('20:59:00')).toBe(true)
+    expect(at('21:00:00')).toBe(false)
   })
 })

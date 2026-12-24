@@ -404,7 +404,12 @@ export function DealForm({
     if (deal) {
       const { error } = await supabase
         .from("deals")
-        .update({ ...payload, updated_at: new Date().toISOString() })
+        .update({
+          ...payload,
+          // A changed day replaces the moment the AI had saved.
+          ...(sanitizedCloseDate !== (deal.expected_close_date ?? null) ? { ai_followup_at: null } : {}),
+          updated_at: new Date().toISOString(),
+        })
         .eq("id", deal.id);
       if (error) {
         toast.error(error.message || t("toastFailedSave"));

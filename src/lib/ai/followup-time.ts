@@ -18,6 +18,8 @@ export const FOLLOWUP_TIMEZONE = 'Asia/Kolkata'
 const MIN_LEAD_MS = 5 * 60 * 1000
 const MAX_AHEAD_MS = 90 * 24 * 60 * 60 * 1000
 const DEFAULT_HOUR = 10
+/** Date-only follow-ups stop going out at this hour (21:00 IST). */
+const DAY_END_HOUR = 21
 
 /** A model-supplied follow-up time, if it is a real moment in range. */
 export function acceptFollowupAt(value: unknown, now: Date = new Date()): Date | null {
@@ -33,6 +35,17 @@ export function acceptFollowupAt(value: unknown, now: Date = new Date()): Date |
 export function followupDateString(d: Date, timezone = FOLLOWUP_TIMEZONE): string {
   const w = wallClock(d, timezone)
   return `${w.year}-${String(w.month).padStart(2, '0')}-${String(w.day).padStart(2, '0')}`
+}
+
+/**
+ * Whether follow-ups that only have a day (no time) may go out now:
+ * 10:00–21:00 IST. The runner sweeps every minute, so without this they
+ * would be sent just after midnight. A moment the customer asked for
+ * (ai_followup_at) is not affected.
+ */
+export function isDateOnlyFollowupHour(now: Date = new Date(), timezone = FOLLOWUP_TIMEZONE): boolean {
+  const { hour } = wallClock(now, timezone)
+  return hour >= DEFAULT_HOUR && hour < DAY_END_HOUR
 }
 
 const WEEKDAYS: [RegExp, number][] = [

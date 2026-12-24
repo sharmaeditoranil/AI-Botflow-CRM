@@ -326,7 +326,8 @@ export function ContactSidebar({
       const supabase = createClient();
       const { error } = await supabase
         .from('deals')
-        .update({ expected_close_date: newDate, updated_at: new Date().toISOString() })
+        // The hand-picked day replaces the moment the AI had saved.
+        .update({ expected_close_date: newDate, ai_followup_at: null, updated_at: new Date().toISOString() })
         .eq('id', dealId);
       if (!error) {
         toast.success('Follow-up date scheduled! AI Assistant will follow up.');
