@@ -164,11 +164,7 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
           onToggleCollapse={toggleSidebarCollapsed}
         />
         <div className="flex flex-1 flex-col overflow-hidden min-w-0 max-w-full">
-          <Header
-            onOpenSidebar={openSidebar}
-            sidebarCollapsed={sidebarCollapsed}
-            onToggleSidebarCollapsed={toggleSidebarCollapsed}
-          />
+          <Header onOpenSidebar={openSidebar} />
           {/* Inbox manages its own split-pane layouts; standard pages get padding & vertical scroll. */}
           <main
             className={cn(

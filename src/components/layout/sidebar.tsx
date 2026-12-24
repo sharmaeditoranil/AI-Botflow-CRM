@@ -32,7 +32,6 @@ import {
   Download,
   ChevronUp,
   ChevronLeft,
-  PanelLeftClose,
   X,
   Zap,
   Store,
@@ -221,7 +220,7 @@ export function Sidebar({
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             title={collapsed ? "Expand sidebar (⌘B)" : "Collapse sidebar (⌘B)"}
             className={cn(
-              "absolute -right-3 top-[18px] z-30 h-6 w-6 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-md transition-all hover:scale-105 hover:border-primary/50 hover:bg-accent hover:text-primary",
+              "absolute -right-3.5 top-4 z-30 h-7 w-7 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-md transition-all hover:scale-105 hover:border-primary/50 hover:bg-accent hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
               open ? "flex" : "hidden lg:flex"
             )}
           >
@@ -297,17 +296,6 @@ export function Sidebar({
                   </div>
                 </Link>
                 <div className="flex shrink-0 items-center gap-1">
-                  {onToggleCollapse && (
-                    <button
-                      type="button"
-                      onClick={onToggleCollapse}
-                      aria-label="Collapse sidebar"
-                      title="Slim icon mode"
-                      className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                    >
-                      <PanelLeftClose className="h-4 w-4" />
-                    </button>
-                  )}
                   <button
                     type="button"
                     onClick={onClose}

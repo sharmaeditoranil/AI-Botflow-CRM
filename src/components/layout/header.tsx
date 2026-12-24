@@ -11,8 +11,6 @@ import {
   Settings as SettingsIcon,
   UserCircle,
   ChevronRight,
-  PanelLeftOpen,
-  PanelLeftClose,
   Maximize2,
   Minimize2,
 } from "lucide-react";
@@ -60,15 +58,9 @@ function getPageTitleKey(pathname: string): string {
 
 interface HeaderProps {
   onOpenSidebar?: () => void;
-  sidebarCollapsed?: boolean;
-  onToggleSidebarCollapsed?: () => void;
 }
 
-export function Header({
-  onOpenSidebar,
-  sidebarCollapsed = true,
-  onToggleSidebarCollapsed,
-}: HeaderProps) {
+export function Header({ onOpenSidebar }: HeaderProps) {
   const t = useTranslations("Header");
   const pathname = usePathname();
   const { profile, signOut } = useAuth();
@@ -150,23 +142,6 @@ export function Header({
         >
           <Menu className="h-4 w-4" />
         </button>
-
-        {/* Desktop Sidebar Slim / Expand Toggle */}
-        {onToggleSidebarCollapsed && (
-          <button
-            type="button"
-            onClick={onToggleSidebarCollapsed}
-            aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-            title={sidebarCollapsed ? "Expand sidebar (⌘B)" : "Slim icon sidebar (⌘B)"}
-            className="hidden lg:flex h-8 w-8 items-center justify-center rounded-xl border border-border/50 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          >
-            {sidebarCollapsed ? (
-              <PanelLeftOpen className="h-4 w-4" />
-            ) : (
-              <PanelLeftClose className="h-4 w-4" />
-            )}
-          </button>
-        )}
 
         <Link
           href="/inbox"
