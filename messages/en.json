@@ -2119,7 +2119,12 @@
       "removeConfirm": "Remove {name}? Its chats stay in your inbox, but you won't be able to send from this number until you connect it again.",
       "actionFailed": "Something went wrong. Please try again.",
       "addName": "Add a name (e.g. Sales)",
-      "removeWebConfirm": "Remove {name} and permanently delete ALL its chats and messages? This cannot be undone. Contacts and deals are kept."
+      "removeWebConfirm": "Remove {name} and permanently delete ALL its chats and messages? This cannot be undone. Contacts and deals are kept.",
+      "chooseTitle": "Which number do you want to connect?",
+      "chooseDesc": "Your Meta account has more than one WhatsApp number. Pick one.",
+      "chooseAlready": "Already connected",
+      "chooseConnect": "Connect this number",
+      "chooseDone": "{phone} is connected"
     }
   },
   "SignupPage": {

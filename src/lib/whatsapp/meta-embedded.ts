@@ -158,27 +158,42 @@ export async function fetchWabaPhoneNumbers(
   }
 }
 
+export interface SharedNumber {
+  id: string;
+  display_phone_number: string;
+  verified_name?: string;
+  wabaId: string;
+}
+
+/** Every phone number under the given WABAs, each tagged with its WABA. */
+export async function fetchSharedNumbers(wabaIds: string[], accessToken: string): Promise<SharedNumber[]> {
+  const lists = await Promise.all(
+    wabaIds.map(async (wabaId) =>
+      (await fetchWabaPhoneNumbers(wabaId, accessToken)).map((n) => ({ ...n, wabaId }))
+    )
+  );
+  return lists.flat();
+}
+
 /**
- * Inspects access token via debug_token to extract the shared WABA ID if not provided in session payload.
+ * Inspects access token via debug_token to extract the shared WABA IDs (all of
+ * them: a user can share more than one, now or in an earlier run).
  */
-export async function getWabaFromToken(
+export async function getWabasFromToken(
   accessToken: string,
   appId: string,
   appSecret: string
-): Promise<string | null> {
+): Promise<string[]> {
   const url = `${GRAPH_BASE}/debug_token?input_token=${accessToken}&access_token=${appId}|${appSecret}`;
   try {
     const res = await fetch(url);
     const data = await res.json();
     const scopes = data?.data?.granular_scopes || [];
     const waScope = scopes.find((s: any) => s.scope === 'whatsapp_business_management');
-    if (waScope && waScope.target_ids && waScope.target_ids.length > 0) {
-      return waScope.target_ids[0];
-    }
-    return null;
+    return waScope?.target_ids ?? [];
   } catch (err) {
     console.error('[Meta Embedded] Failed to inspect token for WABA:', err);
-    return null;
+    return [];
   }
 }
 

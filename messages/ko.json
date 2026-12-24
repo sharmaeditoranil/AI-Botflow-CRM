@@ -2144,7 +2144,12 @@
       "removeConfirm": "Remove {name}? Its chats stay in your inbox, but you won't be able to send from this number until you connect it again.",
       "actionFailed": "Something went wrong. Please try again.",
       "addName": "Add a name (e.g. Sales)",
-      "removeWebConfirm": "{name}을(를) 제거하고 모든 채팅과 메시지를 영구 삭제할까요? 되돌릴 수 없습니다. 연락처와 딜은 유지됩니다."
+      "removeWebConfirm": "{name}을(를) 제거하고 모든 채팅과 메시지를 영구 삭제할까요? 되돌릴 수 없습니다. 연락처와 딜은 유지됩니다.",
+      "chooseTitle": "어떤 번호를 연결할까요?",
+      "chooseDesc": "Meta 계정에 WhatsApp 번호가 여러 개 있습니다. 하나를 선택하세요.",
+      "chooseAlready": "이미 연결됨",
+      "chooseConnect": "이 번호 연결",
+      "chooseDone": "{phone} 연결 완료"
     }
   },
   "ForgotPasswordPage": {

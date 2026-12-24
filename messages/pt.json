@@ -2144,7 +2144,12 @@
       "removeConfirm": "Remove {name}? Its chats stay in your inbox, but you won't be able to send from this number until you connect it again.",
       "actionFailed": "Something went wrong. Please try again.",
       "addName": "Add a name (e.g. Sales)",
-      "removeWebConfirm": "Remover {name} e excluir definitivamente TODAS as conversas e mensagens? Isso não pode ser desfeito. Contatos e negócios são mantidos."
+      "removeWebConfirm": "Remover {name} e excluir definitivamente TODAS as conversas e mensagens? Isso não pode ser desfeito. Contatos e negócios são mantidos.",
+      "chooseTitle": "Qual número você quer conectar?",
+      "chooseDesc": "Sua conta da Meta tem mais de um número do WhatsApp. Escolha um.",
+      "chooseAlready": "Já conectado",
+      "chooseConnect": "Conectar este número",
+      "chooseDone": "{phone} está conectado"
     }
   },
   "ForgotPasswordPage": {

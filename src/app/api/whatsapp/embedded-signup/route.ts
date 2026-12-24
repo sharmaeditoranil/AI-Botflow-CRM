@@ -5,12 +5,17 @@ import {
   getMetaAppCredentials,
   exchangeCodeForAccessToken,
   subscribeWabaToApp,
-  fetchWabaPhoneNumbers,
-  getWabaFromToken,
+  fetchSharedNumbers,
+  getWabasFromToken,
   attachCreditLineToWaba,
 } from '@/lib/whatsapp/meta-embedded';
 import { encrypt } from '@/lib/whatsapp/encryption';
-import { pickNumberToConnect, saveConnectedNumber } from '@/lib/whatsapp/save-connected-number';
+import { onlyNumber, saveConnectedNumber } from '@/lib/whatsapp/save-connected-number';
+import {
+  PENDING_NUMBER_COOKIE,
+  pendingNumberCookieOptions,
+  sealPendingNumber,
+} from '@/lib/whatsapp/pending-number';
 
 function getAdminSupabase() {
   return createAdminClient(
@@ -97,28 +102,36 @@ export async function POST(req: NextRequest) {
 
   const adminSupabase = getAdminSupabase();
 
-  if (!wabaId) {
-    wabaId = (await getWabaFromToken(accessToken, appId, appSecret)) || undefined;
-  }
-
-  // 2. If phone number ID is missing, fetch phone numbers under the WABA
-  if (wabaId && !phoneNumberId) {
-    const numbers = await fetchWabaPhoneNumbers(wabaId, accessToken);
-    if (numbers.length > 0) {
-      // Prefer a number this account hasn't connected yet, so adding a
-      // second number works (migration 057).
-      const { data: connected } = await adminSupabase
-        .from('whatsapp_config')
-        .select('phone_number_id')
-        .eq('account_id', profile.account_id);
-      const selected = pickNumberToConnect(
-        numbers,
-        (connected ?? []).map((r: { phone_number_id: string }) => r.phone_number_id),
-      )!;
-
+  // 2. If the popup didn't report the phone number, look it up — and ask
+  // the user when there are several, rather than guess.
+  if (!phoneNumberId) {
+    const wabaIds: string[] = wabaId ? [wabaId] : await getWabasFromToken(accessToken, appId, appSecret);
+    const numbers = await fetchSharedNumbers(wabaIds, accessToken);
+    const selected = onlyNumber(numbers);
+    if (!selected && numbers.length > 1) {
+      const res = NextResponse.json(
+        { error: 'Choose which WhatsApp number to connect.', code: 'choose_number' },
+        { status: 409 }
+      );
+      res.cookies.set(
+        PENDING_NUMBER_COOKIE,
+        sealPendingNumber({
+          accountId: profile.account_id,
+          accessToken,
+          wabaIds,
+          coexistence: Boolean(inputCoex),
+        }),
+        pendingNumberCookieOptions
+      );
+      return res;
+    }
+    if (selected) {
       phoneNumberId = selected.id;
+      wabaId = selected.wabaId;
       displayPhoneNumber = selected.display_phone_number;
     }
+  } else if (!wabaId) {
+    wabaId = (await getWabasFromToken(accessToken, appId, appSecret))[0];
   }
 
   if (!phoneNumberId) {

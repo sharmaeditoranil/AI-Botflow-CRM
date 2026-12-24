@@ -31,16 +31,12 @@ export type SaveConnectedNumberResult =
   | { ok: false; code: 'claimed' | 'number_limit_reached' | 'db_error'; message: string }
 
 /**
- * Pick which of a WABA's phone numbers an Embedded Signup run meant to
- * connect when Meta didn't say: the first one this account hasn't
- * connected yet, else the first one (a reconnect).
+ * The number an Embedded Signup run connects when Meta didn't say which
+ * one was picked. Only certain when there is exactly one; with several we
+ * never guess — the user picks it in the CRM (see pending-number.ts).
  */
-export function pickNumberToConnect<T extends { id: string }>(
-  wabaNumbers: T[],
-  alreadyConnectedIds: string[],
-): T | null {
-  if (wabaNumbers.length === 0) return null
-  return wabaNumbers.find((n) => !alreadyConnectedIds.includes(n.id)) ?? wabaNumbers[0]
+export function onlyNumber<T extends { id: string }>(numbers: T[]): T | null {
+  return numbers.length === 1 ? numbers[0] : null
 }
 
 export async function saveConnectedNumber(

@@ -5,11 +5,16 @@ import {
   getMetaAppCredentials,
   exchangeCodeForAccessToken,
   subscribeWabaToApp,
-  fetchWabaPhoneNumbers,
-  getWabaFromToken,
+  fetchSharedNumbers,
+  getWabasFromToken,
 } from '@/lib/whatsapp/meta-embedded';
 import { encrypt } from '@/lib/whatsapp/encryption';
-import { pickNumberToConnect, saveConnectedNumber } from '@/lib/whatsapp/save-connected-number';
+import { onlyNumber, saveConnectedNumber } from '@/lib/whatsapp/save-connected-number';
+import {
+  PENDING_NUMBER_COOKIE,
+  pendingNumberCookieOptions,
+  sealPendingNumber,
+} from '@/lib/whatsapp/pending-number';
 
 function getAdminSupabase() {
   return createAdminClient(
@@ -100,33 +105,26 @@ export async function GET(req: NextRequest) {
 
   const accessToken = tokenRes.accessToken;
 
-  // 2. Resolve WABA ID
-  const wabaId = await getWabaFromToken(accessToken, appId, appSecret);
+  // 2. Every number the user shared with us
+  const wabaIds = await getWabasFromToken(accessToken, appId, appSecret);
+  const numbers = await fetchSharedNumbers(wabaIds, accessToken);
+  const selected = onlyNumber(numbers);
 
-  // 3. Resolve Phone Number ID
-  let phoneNumberId: string | null = null;
-  let displayPhoneNumber = '';
-
-  if (wabaId) {
-    const numbers = await fetchWabaPhoneNumbers(wabaId, accessToken);
-    if (numbers.length > 0) {
-      // If the account already has a connected phone number and a new number was added to the WABA,
-      // pick the newly added number (which Meta appends at the end) so adding a new number works seamlessly.
-      const { data: connected } = await adminSupabase
-        .from('whatsapp_config')
-        .select('phone_number_id')
-        .eq('account_id', targetAccountId);
-      const selected = pickNumberToConnect(
-        numbers,
-        (connected ?? []).map((r: { phone_number_id: string }) => r.phone_number_id),
-      )!;
-
-      phoneNumberId = selected.id;
-      displayPhoneNumber = selected.display_phone_number;
-    }
-    // Subscribe WABA
-    await subscribeWabaToApp(wabaId, accessToken);
+  // 3. Several numbers: Meta doesn't tell us which one was picked, so ask
+  if (!selected && numbers.length > 1) {
+    const res = NextResponse.redirect(`${baseUrl}/settings?tab=whatsapp&choose_number=true`);
+    res.cookies.set(
+      PENDING_NUMBER_COOKIE,
+      sealPendingNumber({ accountId: targetAccountId, accessToken, wabaIds, coexistence: isCoexistence }),
+      pendingNumberCookieOptions,
+    );
+    return res;
   }
+
+  const phoneNumberId = selected?.id ?? null;
+  const wabaId = selected?.wabaId ?? null;
+  const displayPhoneNumber = selected?.display_phone_number ?? '';
+  if (wabaId) await subscribeWabaToApp(wabaId, accessToken);
 
   if (!phoneNumberId) {
     return NextResponse.redirect(
@@ -140,7 +138,7 @@ export async function GET(req: NextRequest) {
     accountId: targetAccountId,
     userId: targetUserId,
     phoneNumberId,
-    wabaId: wabaId || null,
+    wabaId,
     encryptedAccessToken: encryptedToken,
     coexistence: isCoexistence,
     displayPhoneNumber: displayPhoneNumber || null,

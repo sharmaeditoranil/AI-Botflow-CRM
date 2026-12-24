@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { pickNumberToConnect, saveConnectedNumber } from './save-connected-number'
+import { onlyNumber, saveConnectedNumber } from './save-connected-number'
 
 type Row = Record<string, unknown>
 
@@ -103,14 +103,14 @@ describe('saveConnectedNumber', () => {
   })
 })
 
-describe('pickNumberToConnect', () => {
-  it("prefers a WABA number the account hasn't connected yet", () => {
-    expect(pickNumberToConnect([{ id: 'PN-1' }, { id: 'PN-2' }], ['PN-1'])?.id).toBe('PN-2')
+describe('onlyNumber', () => {
+  it('returns the number when there is exactly one', () => {
+    expect(onlyNumber([{ id: 'PN-1' }])?.id).toBe('PN-1')
   })
-  it('falls back to the first number on a reconnect', () => {
-    expect(pickNumberToConnect([{ id: 'PN-1' }], ['PN-1'])?.id).toBe('PN-1')
+  it('never guesses between several numbers', () => {
+    expect(onlyNumber([{ id: 'PN-1' }, { id: 'PN-2' }])).toBeNull()
   })
-  it('returns null when the WABA has no numbers', () => {
-    expect(pickNumberToConnect([], [])).toBeNull()
+  it('returns null when there are none', () => {
+    expect(onlyNumber([])).toBeNull()
   })
 })
