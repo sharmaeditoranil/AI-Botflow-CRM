@@ -230,6 +230,14 @@ async function waitForWahaSession(sessionName: string, maxAttempts = 3): Promise
 }
 
 /**
+ * Chats the CRM never uses: the webhook drops Status, group, channel and
+ * broadcast messages. Without this WAHA still downloads their media, which
+ * filled the VPS disk on 2026-12-24. Every config write must include it,
+ * because a PUT replaces the whole session config.
+ */
+const WAHA_IGNORED_CHATS = { status: true, groups: true, channels: true, broadcast: true };
+
+/**
  * Get or create a session for an account.
  */
 export async function getOrCreateWahaSession(sessionName: string): Promise<WahaSession | null> {
@@ -244,6 +252,7 @@ export async function getOrCreateWahaSession(sessionName: string): Promise<WahaS
     noweb: {
       store: { enabled: true },
     },
+    ignore: WAHA_IGNORED_CHATS,
   };
 
   const getRes = await wahaFetch<WahaSession>(`/api/sessions/${sessionName}`);
@@ -320,6 +329,7 @@ export async function syncWahaSessionWebhooks(sessionName: string): Promise<bool
           noweb: {
             store: { enabled: true },
           },
+          ignore: WAHA_IGNORED_CHATS,
         },
       }),
     });
