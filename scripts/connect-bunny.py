@@ -81,31 +81,61 @@ def api(method, path, key, data=None):
         except ValueError:
             message = ""
         raise Stop(f"Bunny answered with error {status}. {message}".strip())
-    return json.loads(raw)
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return None  # some successful calls answer with an empty body
+
+
+def list_all(path, key):
+    """Bunny answers with a plain list, or an object holding it in Items."""
+    data = api("GET", path, key)
+    if isinstance(data, dict):
+        data = data.get("Items")
+    return [item for item in data or [] if isinstance(item, dict)]
+
+
+def find_storage(key):
+    return next((z for z in list_all("/storagezone", key)
+                 if (z.get("Name") or "").startswith(PREFIX) and not z.get("Deleted")), None)
+
+
+def find_pull(key, zone):
+    return next((p for p in list_all("/pullzone", key) if p.get("StorageZoneId") == zone["Id"]), None)
 
 
 def find_or_create_zones(key):
-    zones = api("GET", "/storagezone?search=" + PREFIX, key)
-    zone = next((z for z in zones if (z.get("Name") or "").startswith(PREFIX) and not z.get("Deleted")), None)
+    zone = find_storage(key)
     if zone:
         say(f"  Using existing storage zone {zone['Name']}")
     else:
-        zone = api("POST", "/storagezone", key,
-                   {"Name": PREFIX + secrets.token_hex(3), "Region": "SG", "ZoneTier": 0})
+        api("POST", "/storagezone", key,
+            {"Name": PREFIX + secrets.token_hex(3), "Region": "SG", "ZoneTier": 0})
+        zone = find_storage(key)
+        if not zone:
+            raise Stop("The storage zone was created but is not listed yet. Run this again in a minute.")
         say(f"  Storage zone created: {zone['Name']} (Singapore)")
 
-    pulls = api("GET", "/pullzone?search=" + PREFIX, key)
-    pull = next((p for p in pulls if p.get("StorageZoneId") == zone["Id"]), None)
+    if not zone.get("Password"):
+        say("  Bunny does not share the storage password with this kind of key.\n"
+            f"  Open Storage > {zone['Name']} > FTP & API Access and copy the Password.")
+        zone["Password"] = clean_key(getpass.getpass("Paste that password and press Enter (it stays hidden): "))
+    zone["StorageHostname"] = zone.get("StorageHostname") or "sg.storage.bunnycdn.com"
+
+    pull = find_pull(key, zone)
     if pull:
         say(f"  Using existing pull zone {pull['Name']}")
     else:
-        pull = api("POST", "/pullzone", key, {
+        api("POST", "/pullzone", key, {
             "Name": zone["Name"], "OriginType": 2, "StorageZoneId": zone["Id"], "Type": 0,
             "EnableGeoZoneASIA": True, "EnableGeoZoneEU": True, "EnableGeoZoneUS": True,
             "EnableGeoZoneSA": False, "EnableGeoZoneAF": False,
             "EnableAccessControlOriginHeader": True,
             "AccessControlOriginHeaderExtensions": CORS_TYPES,
         })
+        pull = find_pull(key, zone)
+        if not pull:
+            raise Stop("The pull zone was created but is not listed yet. Run this again in a minute.")
         say(f"  Pull zone created: {pull['Name']}")
     hosts = pull.get("Hostnames") or []
     host = next((h["Value"] for h in hosts if h.get("IsSystemHostname")), f"{pull['Name']}.b-cdn.net")
@@ -159,7 +189,10 @@ def save(zone, host, env_file=ENV_FILE):
 def clean_key(typed):
     """Drops spaces and the invisible characters some terminals add on paste."""
     typed = re.sub(r"\x1b\[[0-9;]*[~A-Za-z]", "", typed)
-    return re.sub(r"[^A-Za-z0-9_-]", "", typed)
+    key = re.sub(r"[^A-Za-z0-9_-]", "", typed)
+    # The hidden field makes people paste two or three times; keep one copy.
+    parts = [part for part in re.split(r"(?=bnyscpd_)", key) if part]
+    return parts[0] if len(set(parts)) == 1 else key
 
 
 def describe(key):
@@ -177,7 +210,7 @@ def ask_key(attempts=5):
             continue
         say(f"  Key {describe(key)}")
         try:
-            api("GET", "/storagezone?search=" + PREFIX, key)
+            api("GET", "/storagezone", key)
             say("  Key accepted.")
             return key
         except BadKey:
