@@ -25,6 +25,8 @@ API = "https://api.bunny.net"
 PREFIX = "aibotflowmedia"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENV_FILE = os.path.join(ROOT, ".env.local")
+# What happened on each run, for support. Never contains the key.
+LOG_FILE = "/root/bunny-connect.log"
 # File types the browser may download across sites (CORS).
 CORS_TYPES = (
     "jpg jpeg png webp gif heic mp4 3gp mov ogg oga opus mp3 m4a aac amr "
@@ -38,6 +40,15 @@ class Stop(Exception):
 
 class BadKey(Stop):
     """Bunny rejected the key itself."""
+
+
+def say(text):
+    print(text, flush=True)
+    try:
+        with open(LOG_FILE, "a") as f:
+            f.write(time.strftime("%F %T ") + text.strip() + "\n")
+    except OSError:
+        pass
 
 
 def call(method, url, key=None, body=None, content_type="application/json"):
@@ -77,16 +88,16 @@ def find_or_create_zones(key):
     zones = api("GET", "/storagezone?search=" + PREFIX, key)
     zone = next((z for z in zones if (z.get("Name") or "").startswith(PREFIX) and not z.get("Deleted")), None)
     if zone:
-        print(f"  Using existing storage zone {zone['Name']}")
+        say(f"  Using existing storage zone {zone['Name']}")
     else:
         zone = api("POST", "/storagezone", key,
                    {"Name": PREFIX + secrets.token_hex(3), "Region": "SG", "ZoneTier": 0})
-        print(f"  Storage zone created: {zone['Name']} (Singapore)")
+        say(f"  Storage zone created: {zone['Name']} (Singapore)")
 
     pulls = api("GET", "/pullzone?search=" + PREFIX, key)
     pull = next((p for p in pulls if p.get("StorageZoneId") == zone["Id"]), None)
     if pull:
-        print(f"  Using existing pull zone {pull['Name']}")
+        say(f"  Using existing pull zone {pull['Name']}")
     else:
         pull = api("POST", "/pullzone", key, {
             "Name": zone["Name"], "OriginType": 2, "StorageZoneId": zone["Id"], "Type": 0,
@@ -95,7 +106,7 @@ def find_or_create_zones(key):
             "EnableAccessControlOriginHeader": True,
             "AccessControlOriginHeaderExtensions": CORS_TYPES,
         })
-        print(f"  Pull zone created: {pull['Name']}")
+        say(f"  Pull zone created: {pull['Name']}")
     hosts = pull.get("Hostnames") or []
     host = next((h["Value"] for h in hosts if h.get("IsSystemHostname")), f"{pull['Name']}.b-cdn.net")
     return zone, host
@@ -162,37 +173,45 @@ def ask_key(attempts=5):
     for left in range(attempts, 0, -1):
         key = clean_key(getpass.getpass("Paste the Bunny API key and press Enter (it stays hidden): "))
         if not key:
-            print("  Nothing was pasted. Try again.\n")
+            say("  Nothing was pasted. Try again.\n")
             continue
-        print(f"  Key {describe(key)}")
+        say(f"  Key {describe(key)}")
         try:
             api("GET", "/storagezone?search=" + PREFIX, key)
-            print("  Key accepted.")
+            say("  Key accepted.")
             return key
         except BadKey:
-            print("  Bunny did not accept it. Copy the whole key again"
+            say("  Bunny did not accept it. Copy the whole key again"
                   f"{' and try once more' if left > 1 else ''}.\n")
     raise Stop("No working key was entered.")
 
 
 def main():
-    print("\nBunny.net connection\n--------------------")
+    say("\nBunny.net connection\n--------------------")
     key = ask_key()
-    print("\n1/3 Creating the storage...")
+    say("\n1/3 Creating the storage...")
     zone, host = find_or_create_zones(key)
-    print("2/3 Testing upload and viewing (up to 2 minutes)...")
+    say("2/3 Testing upload and viewing (up to 2 minutes)...")
     check(zone, host)
-    print("3/3 Saving and restarting the CRM...")
+    say("3/3 Saving and restarting the CRM...")
     save(zone, host)
     subprocess.run(["docker", "compose", "--env-file", ".env.local", "up", "-d"],
                    cwd=ROOT, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    print("\nDONE. New photos, videos and files now go to Bunny.net.\n")
+    say("\nDONE. New photos, videos and files now go to Bunny.net.\n")
 
 
 if __name__ == "__main__":
     try:
         main()
     except Stop as problem:
-        sys.exit(f"\nNOT CONNECTED: {problem}\nThe CRM keeps working as before.\n")
+        say(f"\nNOT CONNECTED: {problem}\nThe CRM keeps working as before.\n")
+        sys.exit(1)
     except KeyboardInterrupt:
-        sys.exit("\nStopped. The CRM keeps working as before.\n")
+        say("\nStopped. The CRM keeps working as before.\n")
+        sys.exit(1)
+    except EOFError:
+        say("\nThe window was closed before a key was entered.\n")
+        sys.exit(1)
+    except Exception as err:  # keep a trace of anything unexpected
+        say(f"\nNOT CONNECTED: unexpected problem ({type(err).__name__}: {err}).\n")
+        sys.exit(1)
