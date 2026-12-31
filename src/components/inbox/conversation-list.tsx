@@ -35,7 +35,11 @@ interface ConversationListProps {
   activeConversationId: string | null;
   onSelect: (conversation: Conversation) => void;
   conversations: Conversation[];
-  onConversationsLoaded: (conversations: Conversation[]) => void;
+  /** `unreadComplete`: the batch contains every unread chat in the account. */
+  onConversationsLoaded: (
+    conversations: Conversation[],
+    opts?: { unreadComplete?: boolean },
+  ) => void;
   resyncToken?: number;
 }
 
@@ -60,6 +64,7 @@ function getAvatarColor(name: string) {
 }
 
 const FAST_INITIAL_BATCH = 60;
+const UNREAD_BATCH = 100;
 const PAGE_BATCH_SIZE = 60;
 const SOCIAL_SYNC_COOLDOWN_MS = 3 * 60 * 1000;
 let cachedUserId: string | null = null;
@@ -181,6 +186,21 @@ export function ConversationList({
     if (conversations.length > 0 && userId) {
       cachedUserId = userId;
       cachedConversations = conversations;
+
+      // Keep the saved snapshot current too: it is what a page refresh
+      // paints first, so chats read since the last fetch must not be in it
+      // as unread.
+      const timer = window.setTimeout(() => {
+        try {
+          const top = [...conversations]
+            .sort((a, b) => (b.last_message_at ?? "").localeCompare(a.last_message_at ?? ""))
+            .slice(0, 80);
+          localStorage.setItem(`${STORAGE_PREFIX}${userId}`, JSON.stringify(top));
+        } catch {
+          // Ignore storage quota errors
+        }
+      }, 300);
+      return () => window.clearTimeout(timer);
     }
   }, [conversations, userId]);
 
@@ -230,7 +250,7 @@ export function ConversationList({
             .select(CONVERSATION_SELECT)
             .gt("unread_count", 0)
             .order("last_message_at", { ascending: false, nullsFirst: false })
-            .limit(100),
+            .limit(UNREAD_BATCH),
           supabase
             .from("conversations")
             .select(CONVERSATION_SELECT)
@@ -264,14 +284,10 @@ export function ConversationList({
         nextOffsetRef.current = firstBatch.length;
         setHasMoreRemote(firstBatch.length >= FAST_INITIAL_BATCH);
 
-        onConversationsLoadedRef.current(mergedInitial);
+        onConversationsLoadedRef.current(mergedInitial, {
+          unreadComplete: !unreadRes.error && unreadBatch.length < UNREAD_BATCH,
+        });
         setInitialLoading(false);
-
-        try {
-          localStorage.setItem(storageKey, JSON.stringify(mergedInitial.slice(0, 80)));
-        } catch {
-          // Ignore storage quota errors
-        }
 
         // Throttled live Graph API sync for Facebook Messenger & Instagram DMs (max once per 3 min)
         if (Date.now() - lastSocialSyncAt > SOCIAL_SYNC_COOLDOWN_MS) {

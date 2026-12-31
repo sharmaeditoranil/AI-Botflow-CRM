@@ -27,6 +27,11 @@ import { MobileBottomNav } from "@/components/layout/mobile-bottom-nav";
 import { triggerMobileNotification } from "@/lib/mobile-notify";
 import { playNotificationSound } from "@/lib/notifications/sound";
 import { dispatchConversationRead } from "@/hooks/use-total-unread";
+import {
+  markConversationRead,
+  mergeLoadedConversations,
+  withReadState,
+} from "@/lib/inbox/read-state";
 
 // Remembers the agent's show/hide choice for the desktop contact panel
 // across reloads and sessions (device-scoped, like the theme prefs).
@@ -35,20 +40,6 @@ const CONTACT_PANEL_STORAGE_KEY = "wacrm:inbox:contact-panel-open";
 // `useSearchParams` (the `?c=<id>` deep link below) requires a Suspense
 // boundary or the production build bails to CSR and errors out. Thin
 // wrapper supplies it; the inner component holds all the inbox state.
-/**
- * A list row's unread badge, honouring chats the user has already read:
- * a stale snapshot can't re-show unread for a conversation whose last
- * message is no newer than when it was last open.
- */
-function withReadState(conv: Conversation, readAt: Map<string, number>): Conversation {
-  const unread = Number(conv.unread_count) || 0;
-  if (unread === 0) return conv;
-  const readTime = readAt.get(conv.id);
-  if (!readTime) return conv;
-  const lastAt = conv.last_message_at ? new Date(conv.last_message_at).getTime() : 0;
-  return lastAt <= readTime ? { ...conv, unread_count: 0 } : conv;
-}
-
 export default function InboxPage() {
   return (
     <Suspense fallback={null}>
@@ -153,11 +144,12 @@ function InboxPageInner() {
    * realtime channel). The ref is kept in sync via the effect below.
    */
   const knownConvIdsRef = useRef<Set<string>>(new Set());
-  // When each conversation was last open on screen. List reloads (cache,
+  // `last_message_at` of each conversation when it was last open on
+  // screen. List reloads (cache,
   // background batches, resyncs) can carry an unread_count read before
   // the user opened the chat; those must not put the badge back on a
   // conversation that hasn't had a new message since it was read.
-  const readAtRef = useRef<Map<string, number>>(new Map());
+  const readUpToRef = useRef<Map<string, number>>(new Map());
   useEffect(() => {
     const next = new Set<string>();
     for (const c of conversations) next.add(c.id);
@@ -306,6 +298,11 @@ function InboxPageInner() {
           }
         }
 
+        // The unread count is NOT touched here: the webhook writes the real
+        // value to the conversation row, which arrives as its own UPDATE.
+        // Guessing "+1" counted our own replies and bot messages as unread,
+        // and re-added a badge another device had just cleared.
+        //
         // Update conversation list preview. We need to know *synchronously*
         // whether the conv is already in state to decide between patching
         // the preview and triggering a hydrate — see the comment on
@@ -319,10 +316,6 @@ function InboxPageInner() {
                     ...c,
                     last_message_text: newMsg.content_text ?? "",
                     last_message_at: newMsg.created_at,
-                    unread_count:
-                      activeConversation?.id === newMsg.conversation_id
-                        ? 0
-                        : (Number(c.unread_count) || 0) + 1,
                   }
                 : c,
             ),
@@ -379,6 +372,13 @@ function InboxPageInner() {
           // back on for the ~100ms it takes for the reset effect's server
           // UPDATE to round-trip. Non-active convs take the value as-is.
           const isActive = activeConversation?.id === conv.id;
+          // Every such event clears the server copy again, so a second
+          // message landing before the first reset is echoed back can't
+          // leave the chat unread in the database.
+          if (isActive && (Number(conv.unread_count) || 0) > 0) {
+            dispatchConversationRead(conv.id);
+            void markConversationRead(conv.id);
+          }
           setConversations((prev) =>
             prev.map((c) =>
               c.id === conv.id
@@ -401,7 +401,7 @@ function InboxPageInner() {
         // Update active conversation if it changed
         if (activeConversation && conv.id === activeConversation.id) {
           setActiveConversation((prev) =>
-            prev ? { ...prev, ...conv } : prev
+            prev ? { ...prev, ...conv, unread_count: 0 } : prev
           );
         }
       }
@@ -472,79 +472,23 @@ function InboxPageInner() {
     setResyncToken((n) => n + 1);
   }, []);
 
-  // Record the time a chat was open — when it's selected and again when
-  // the user leaves it (messages that arrived while it was open are read).
+  // Remember how far the open chat has been read.
   const activeConvId = activeConversation?.id;
+  const activeLastMessageAt = activeConversation?.last_message_at;
   useEffect(() => {
-    if (!activeConvId) return;
-    const marks = readAtRef.current;
-    marks.set(activeConvId, Date.now());
-    return () => {
-      marks.set(activeConvId, Date.now());
-    };
-  }, [activeConvId]);
+    if (!activeConvId || !activeLastMessageAt) return;
+    readUpToRef.current.set(activeConvId, new Date(activeLastMessageAt).getTime());
+  }, [activeConvId, activeLastMessageAt]);
 
   const handleConversationsLoaded = useCallback(
-    (rawLoaded: Conversation[]) => {
-      const loaded = rawLoaded.map((c) => withReadState(c, readAtRef.current));
-      setConversations((prev) => {
-        if (prev.length === 0) {
-          return activeConversation
-            ? loaded.map((c) =>
-                c.id === activeConversation.id ? { ...c, unread_count: 0 } : c
-              )
-            : loaded;
-        }
-
-        const prevMap = new Map(prev.map((c) => [c.id, c]));
-        const loadedIds = new Set(loaded.map((c) => c.id));
-        const seen = new Set<string>();
-        const merged: Conversation[] = [];
-
-        // Keep any brand-new realtime conversations that arrived since the fetch started
-        const topLoadedTime = loaded[0]?.last_message_at;
-        for (const p of prev) {
-          if (!loadedIds.has(p.id)) {
-            if (!topLoadedTime || (p.last_message_at && p.last_message_at >= topLoadedTime)) {
-              seen.add(p.id);
-              merged.push(p);
-            }
-          }
-        }
-
-        for (const item of loaded) {
-          if (seen.has(item.id)) continue;
-          seen.add(item.id);
-          const existing = prevMap.get(item.id);
-          if (existing) {
-            const isFresherInPrev =
-              existing.last_message_at &&
-              item.last_message_at &&
-              new Date(existing.last_message_at).getTime() >
-                new Date(item.last_message_at).getTime();
-            const base = isFresherInPrev
-              ? { ...item, ...existing, contact: existing.contact ?? item.contact }
-              : item;
-            merged.push(
-              activeConversation?.id === item.id ? { ...base, unread_count: 0 } : base
-            );
-          } else {
-            merged.push(
-              activeConversation?.id === item.id ? { ...item, unread_count: 0 } : item
-            );
-          }
-        }
-
-        // Preserve older already-loaded conversations when a quick resync only refreshes top rows
-        for (const p of prev) {
-          if (!seen.has(p.id)) {
-            seen.add(p.id);
-            merged.push(p);
-          }
-        }
-
-        return merged;
-      });
+    (rawLoaded: Conversation[], opts?: { unreadComplete?: boolean }) => {
+      const loaded = rawLoaded.map((c) => withReadState(c, readUpToRef.current));
+      setConversations((prev) =>
+        mergeLoadedConversations(prev, loaded, {
+          activeId: activeConversation?.id,
+          unreadComplete: opts?.unreadComplete,
+        }),
+      );
 
       const isDesktop = typeof window !== "undefined" && window.innerWidth >= 1024;
 
@@ -824,11 +768,9 @@ function InboxPageInner() {
       setActiveContact(conv.contact ?? null);
       setMessages([]);
       // Optimistically clear the unread badge for this conv. The
-      // server-side reset is fired by the unread-reset effect inside
-      // MessageThread (which reads activeConversation.unread_count, not
-      // the list copy — so we deliberately leave that intact below to
-      // keep the effect firing), and the realtime UPDATE that comes
-      // back will sync to 0 again as a no-op. Zeroing the list copy
+      // server-side reset is fired by the mark-as-read effect inside
+      // MessageThread, and the realtime UPDATE that comes back will
+      // sync to 0 again as a no-op. Zeroing the list copy
       // here means the user sees the badge disappear the instant they
       // click instead of waiting for the round-trip — and it persists
       // even if the realtime UPDATE is dropped.

@@ -351,32 +351,32 @@ export async function POST(request: Request) {
 
         if (!contactId) continue;
 
-        // 2. Find or create Conversation
+        // 2. Skip redelivered events. Meta re-sends a webhook when our reply
+        // was slow; this must come before the conversation is touched, or a
+        // re-send marks a chat the agent already read as unread again.
+        if (metaMessageId) {
+          const { data: dupe } = await supabase
+            .from('messages')
+            .select('id')
+            .eq('message_id', metaMessageId)
+            .limit(1);
+          if (dupe && dupe.length > 0) {
+            continue;
+          }
+        }
+
+        // 3. Find or create Conversation
         let conversationId: string | null = null;
-        let currentUnread = 0;
 
         const { data: existingConvs } = await supabase
           .from('conversations')
-          .select('id, unread_count, channel')
+          .select('id')
           .eq('account_id', accountId)
           .eq('contact_id', contactId)
           .limit(1);
 
         if (existingConvs && existingConvs.length > 0) {
           conversationId = existingConvs[0].id;
-          currentUnread = existingConvs[0].unread_count || 0;
-
-          await supabase
-            .from('conversations')
-            .update({
-              status: 'open',
-              channel: channel,
-              unread_count: currentUnread + 1,
-              last_message_text: contentText,
-              last_message_at: new Date().toISOString(),
-              updated_at: new Date().toISOString(),
-            })
-            .eq('id', conversationId);
         } else {
           const { data: newConv, error: newConvErr } = await supabase
             .from('conversations')
@@ -386,7 +386,7 @@ export async function POST(request: Request) {
               contact_id: contactId,
               channel: channel,
               status: 'open',
-              unread_count: 1,
+              unread_count: 0,
               last_message_text: contentText,
               last_message_at: new Date().toISOString(),
             })
@@ -400,22 +400,10 @@ export async function POST(request: Request) {
           conversationId = newConv.id;
         }
 
-        // 3. Deduplicate message by message_id
-        if (metaMessageId) {
-          const { data: dupe } = await supabase
-            .from('messages')
-            .select('id')
-            .eq('message_id', metaMessageId)
-            .limit(1);
-          if (dupe && dupe.length > 0) {
-            continue;
-          }
-        }
-
         if (!conversationId) continue;
 
-        // 4. Insert message
-        await supabase.from('messages').insert({
+        // 4. Insert message, then update the conversation
+        const { error: msgErr } = await supabase.from('messages').insert({
           conversation_id: conversationId,
           channel: channel,
           sender_type: 'customer',
@@ -425,6 +413,26 @@ export async function POST(request: Request) {
           message_id: metaMessageId,
           status: 'delivered',
         });
+        if (msgErr) {
+          // The same event delivered twice at once.
+          if (msgErr.code === '23505') continue;
+          console.error('[social-webhook] Failed to insert message:', msgErr);
+        }
+
+        await supabase
+          .from('conversations')
+          .update({ status: 'open', channel })
+          .eq('id', conversationId);
+
+        // +1 inside the database: adding to a count read earlier would undo
+        // an agent reading the chat in the meantime.
+        const { error: bumpErr } = await supabase.rpc('bump_conversation_on_inbound', {
+          p_conversation_id: conversationId,
+          p_last_message_text: contentText,
+        });
+        if (bumpErr) {
+          console.error('[social-webhook] Failed to update conversation:', bumpErr);
+        }
 
         // 5. Dispatch AI Auto-reply for incoming message (Facebook Messenger & Instagram DMs)
         if (contentText.trim()) {

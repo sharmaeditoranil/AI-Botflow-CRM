@@ -318,7 +318,7 @@ async function processMessageEvent(session: string, payload: any, messageId: str
     contact.name = newNameCandidate;
   }
 
-  const { conversation } = await findOrCreateNumberConversation<{ id: string; unread_count: number }>(
+  const { conversation } = await findOrCreateNumberConversation<{ id: string }>(
     db,
     {
       accountId,
@@ -326,7 +326,7 @@ async function processMessageEvent(session: string, payload: any, messageId: str
       numberId: config.id,
       userId: configOwnerUserId,
     },
-    'id, unread_count'
+    'id'
   );
 
   if (!conversation) {
@@ -345,16 +345,30 @@ async function processMessageEvent(session: string, payload: any, messageId: str
   });
 
   if (msgErr) {
+    // WAHA re-sends messages after a reconnect or restart. One we already
+    // stored must not mark a chat the agent has read as unread again.
+    if (msgErr.code === '23505' && !isFromMe) return;
     console.warn('[waha-webhook] Message insert notice:', msgErr.message);
   }
 
-  const newUnread = isFromMe ? Number(conversation.unread_count || 0) : Number(conversation.unread_count || 0) + 1;
+  // The unread count is only ever changed inside the database (+1 here, 0
+  // when an agent reads the chat). Writing back a value read earlier in this
+  // function would undo an agent reading the chat in the meantime.
+  if (!isFromMe) {
+    const { error: bumpErr } = await db.rpc('bump_conversation_on_inbound', {
+      p_conversation_id: conversation.id,
+      p_last_message_text: contentText,
+    });
+    if (bumpErr) {
+      console.error('[waha-webhook] Failed to bump unread count:', bumpErr.message);
+    }
+  }
+
   await db
     .from('conversations')
     .update({
       last_message_text: contentText,
       last_message_at: createdAtIso,
-      unread_count: newUnread,
       updated_at: new Date().toISOString(),
     })
     .eq('id', conversation.id);

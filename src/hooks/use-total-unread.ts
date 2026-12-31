@@ -60,6 +60,9 @@ export function useUnreadCounts(): UnreadCounts {
 
     const supabase = createClient();
     let cancelled = false;
+    // When each chat was last seen as read here, so a fetch that started
+    // before that can't put its count back.
+    const readAt = new Map<string, number>();
 
     const recompute = () => {
       let unreadMessages = 0;
@@ -78,6 +81,7 @@ export function useUnreadCounts(): UnreadCounts {
     };
 
     const fetchUnread = async () => {
+      const startedAt = Date.now();
       // Only fetch conversations with unread_count > 0 so accounts with
       // thousands of read/broadcast chats never hit PostgREST's 1000-row cap.
       const { data, error } = await supabase
@@ -89,7 +93,7 @@ export function useUnreadCounts(): UnreadCounts {
       const map = new Map<string, number>();
       for (const row of data as { id: string; unread_count: number | null }[]) {
         const n = Number(row.unread_count) || 0;
-        if (n > 0) map.set(row.id, n);
+        if (n > 0 && (readAt.get(row.id) ?? 0) < startedAt) map.set(row.id, n);
       }
       countsRef.current = map;
       recompute();
@@ -112,7 +116,9 @@ export function useUnreadCounts(): UnreadCounts {
             const n = Number(row.unread_count) || 0;
             if (n > 0) {
               map.set(row.id, n);
+              readAt.delete(row.id);
             } else {
+              readAt.set(row.id, Date.now());
               map.delete(row.id);
             }
           }
@@ -129,6 +135,7 @@ export function useUnreadCounts(): UnreadCounts {
       const convId = (evt as CustomEvent<{ conversationId?: string }>).detail
         ?.conversationId;
       if (!convId) return;
+      readAt.set(convId, Date.now());
       if (countsRef.current.delete(convId)) {
         recompute();
       }

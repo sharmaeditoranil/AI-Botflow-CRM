@@ -6,6 +6,7 @@ import { PhotoOrInitials, nameInitials } from "@/components/ui/photo-or-initials
 import { useAuth } from "@/hooks/use-auth";
 import { usePresence } from "@/hooks/use-presence";
 import { dispatchConversationRead } from "@/hooks/use-total-unread";
+import { markConversationRead } from "@/lib/inbox/read-state";
 import { useWhatsAppNumbers, numberName } from "@/hooks/use-whatsapp-numbers";
 import { PresenceDot } from "@/components/presence/presence-dot";
 import { presenceLabel } from "@/lib/presence";
@@ -295,7 +296,6 @@ export function MessageThread({
   });
 
   const conversationId = conversation?.id;
-  const hasUnread = (conversation?.unread_count ?? 0) > 0;
 
   const mediaMessageId =
     openMedia && openMedia.conversationId === conversationId
@@ -494,27 +494,18 @@ export function MessageThread({
     setReplyTo(null);
   }, [conversationId]);
 
-  // Reset the server-side unread_count to 0 whenever an unread count
-  // surfaces on the active conversation — covers both (a) opening a
-  // conversation that had unread messages and (b) new messages arriving
-  // while the user is already viewing the thread (webhook server-bumps
-  // unread_count to N+1; the realtime UPDATE propagates it into the
-  // client, which re-runs this effect and flips it back to 0).
-  //
-  // Guarding on hasUnread prevents the eq-update loop: once unread_count
-  // is 0 the condition is false, so no further UPDATE is issued.
+  // Mark the chat read on the server when it is opened, when the inbox
+  // resyncs (tab visible again, reconnect), and once more when leaving it.
+  // Messages arriving in between are handled by the inbox page's
+  // conversation-event handler.
   useEffect(() => {
-    if (!conversationId || !hasUnread) return;
+    if (!conversationId) return;
     dispatchConversationRead(conversationId);
-    const supabase = createClient();
-    supabase
-      .from("conversations")
-      .update({ unread_count: 0 })
-      .eq("id", conversationId)
-      .then(({ error }) => {
-        if (error) console.error("Failed to reset unread_count:", error);
-      });
-  }, [conversationId, hasUnread]);
+    void markConversationRead(conversationId);
+    return () => {
+      void markConversationRead(conversationId);
+    };
+  }, [conversationId, resyncToken]);
 
   // Auto-scroll to bottom on new messages
   useEffect(() => {
