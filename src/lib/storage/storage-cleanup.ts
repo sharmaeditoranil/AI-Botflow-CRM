@@ -119,7 +119,7 @@ async function collectExpiredBucketFiles(
     if (expiredPaths.length >= maxFiles) return;
 
     let offset = 0;
-    const pageSize = 100;
+    const pageSize = 1000;
 
     while (true) {
       const { data: items, error } = await supabase.storage
@@ -171,7 +171,7 @@ async function collectExpiredBucketFiles(
 
       if (items.length < pageSize) break;
       offset += pageSize;
-      if (offset >= 2000) break; // Safeguard per folder
+      if (offset >= 50000) break; // Safeguard per folder
     }
   }
 

@@ -2,6 +2,10 @@ import { timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { drainDuePendingExecutions } from '@/lib/automations/engine'
 import { runDueScheduledAutomations } from '@/lib/automations/scheduler'
+import { ensureWahaSessionsIgnoreUnusedChats } from '@/lib/waha/client'
+
+const WAHA_IGNORE_CHECK_MS = 24 * 60 * 60 * 1000
+let lastWahaIgnoreCheck = 0
 
 /**
  * Drain due `automation_pending_executions` rows.
@@ -78,6 +82,18 @@ export async function GET(request: Request) {
     }
   } catch (storageErr) {
     console.warn('[cron] Auto storage cleanup runner notice:', storageErr)
+  }
+
+  // Once a day (and after each deploy): stop WhatsApp Web sessions from
+  // downloading group/Status media, which only fills the server disk.
+  // Not awaited, so a slow WAHA can't hold up the cron.
+  if (Date.now() - lastWahaIgnoreCheck >= WAHA_IGNORE_CHECK_MS) {
+    lastWahaIgnoreCheck = Date.now()
+    void ensureWahaSessionsIgnoreUnusedChats()
+      .then((names) => {
+        if (names.length) console.log('[cron] WAHA ignore list added to:', names.join(', '))
+      })
+      .catch((err) => console.warn('[cron] WAHA ignore check notice:', err))
   }
 
   return NextResponse.json({

@@ -341,6 +341,42 @@ export async function syncWahaSessionWebhooks(sessionName: string): Promise<bool
 }
 
 /**
+ * Adds the ignore list to connected sessions saved before it existed. They
+ * never pick it up otherwise, because their config is only rewritten when the
+ * user reconnects. WAHA restarts a session on a config write (the login is
+ * kept), so sessions that already have the list are left alone, and the rest
+ * of the saved config is sent back unchanged.
+ */
+export async function ensureWahaSessionsIgnoreUnusedChats(): Promise<string[]> {
+  const res = await wahaFetch<(WahaSession & { config?: Record<string, any> | null })[]>(
+    '/api/sessions'
+  );
+  if (!res.ok || !Array.isArray(res.data)) return [];
+
+  const updated: string[] = [];
+  for (const session of res.data) {
+    // Without a config to copy, a write would drop the session's webhooks.
+    if (session.status !== 'WORKING' || !session.config?.webhooks?.length) continue;
+    const current = session.config.ignore ?? {};
+    const complete = Object.keys(WAHA_IGNORED_CHATS).every((key) => current[key] === true);
+    if (complete) continue;
+
+    const put = await wahaFetch(`/api/sessions/${session.name}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: session.name,
+        config: { ...session.config, ignore: WAHA_IGNORED_CHATS },
+      }),
+      signal: AbortSignal.timeout(30000),
+    });
+    if (put.ok) updated.push(session.name);
+    else console.warn(`[waha] could not update ignore list for ${session.name}:`, put.error);
+  }
+  return updated;
+}
+
+/**
  * Get QR code PNG image buffer for a session.
  * Automatically restarts/creates the session if it timed out to FAILED/STOPPED,
  * and retries briefly while the QR code is being generated.
