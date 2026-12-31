@@ -205,20 +205,24 @@ def describe(key):
     return f"received {len(key)} characters, looks like {kind}."
 
 
-def ask_key(attempts=5):
-    for left in range(attempts, 0, -1):
-        key = clean_key(getpass.getpass("Paste the Bunny API key and press Enter (it stays hidden): "))
+def ask_key(attempts=20):
+    for _ in range(attempts):
+        key = clean_key(getpass.getpass("MAIN API key paste karke Enter dabaiye (screen par dikhegi nahi): "))
         if not key:
-            say("  Nothing was pasted. Try again.\n")
+            say("  Kuch paste nahi hua. Dobara kijiye.\n")
             continue
         say(f"  Key {describe(key)}")
+        if key.startswith("bnyscpd_"):
+            # Bunny hides the storage password from scoped keys.
+            say("  Yeh PURANI (limited) key hai, isse kaam nahi hoga.\n"
+                "  Browser me: Account > API Key page > copy icon dabaiye, phir yahan paste kijiye.\n")
+            continue
         try:
             api("GET", "/storagezone", key)
-            say("  Key accepted.")
+            say("  Key sahi hai.")
             return key
         except BadKey:
-            say("  Bunny did not accept it. Copy the whole key again"
-                  f"{' and try once more' if left > 1 else ''}.\n")
+            say("  Bunny ne yeh key nahi mani. API Key page ke copy icon se dobara copy kijiye.\n")
     raise Stop("No working key was entered.")
 
 
@@ -227,7 +231,7 @@ def main():
     key = ask_key()
     say("\n1/3 Creating the storage...")
     zone, host = find_or_create_zones(key)
-    say("2/3 Testing upload and viewing (up to 2 minutes)...")
+    say("2/3 Testing upload and viewing (2-3 minute, window band mat kijiye)...")
     check(zone, host)
     say("3/3 Saving and restarting the CRM...")
     save(zone, host)
