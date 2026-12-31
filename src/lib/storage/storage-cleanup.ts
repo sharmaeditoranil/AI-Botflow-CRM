@@ -1,5 +1,6 @@
 import { getAdminSupabase, logSuperAdminAction } from '@/lib/auth/super-admin';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { bunnyDelete, bunnyListExpired, getBunnyConfig } from '@/lib/storage/bunny';
 
 export interface StorageRetentionSettings {
   auto_cleanup_enabled: boolean;
@@ -264,6 +265,24 @@ export async function executeStorageCleanup(options?: {
         }
       } catch (bucketErr) {
         console.warn(`[storage-cleanup] Failed cleaning bucket ${bucket}:`, bucketErr);
+      }
+
+      if (!getBunnyConfig()) continue;
+      try {
+        const expired = await bunnyListExpired(bucket, mediaCutoffMs);
+        for (let i = 0; i < expired.length; i += 10) {
+          const chunk = expired.slice(i, i + 10);
+          const done = await Promise.all(chunk.map((f) => bunnyDelete(f.path).catch(() => false)));
+          chunk.forEach((f, n) => {
+            if (!done[n]) return;
+            totalFilesDeleted++;
+            totalBytesFreed += f.size;
+            if (bucket === 'chat-media') details.chatMediaFiles++;
+            else details.flowMediaFiles++;
+          });
+        }
+      } catch (bunnyErr) {
+        console.warn(`[storage-cleanup] Failed cleaning Bunny ${bucket}:`, bunnyErr);
       }
     }
   }

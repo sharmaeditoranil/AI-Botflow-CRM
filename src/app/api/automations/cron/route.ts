@@ -91,7 +91,7 @@ export async function GET(request: Request) {
     lastWahaIgnoreCheck = Date.now()
     void ensureWahaSessionsIgnoreUnusedChats()
       .then((names) => {
-        if (names.length) console.log('[cron] WAHA ignore list added to:', names.join(', '))
+        if (names.length) console.warn('[cron] WAHA ignore list added to:', names.join(', '))
       })
       .catch((err) => console.warn('[cron] WAHA ignore check notice:', err))
   }

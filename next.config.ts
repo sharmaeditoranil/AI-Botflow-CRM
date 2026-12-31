@@ -53,11 +53,11 @@ const SECURITY_HEADERS = [
       "img-src 'self' data: blob: https:",
       // Outbound media previews (blob: from MediaRecorder + file picker)
       // and Supabase public-bucket audio/video the inbox renders.
-      "media-src 'self' blob: https://*.supabase.co",
+      "media-src 'self' blob: https://*.supabase.co https://*.b-cdn.net",
       "font-src 'self' data:",
       // Supabase REST + realtime (WSS). All Meta API calls happen
       // server-side, so graph.facebook.com does not belong here.
-      "connect-src 'self' https://*.supabase.co wss://*.supabase.co",
+      "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.b-cdn.net",
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self'",
@@ -92,6 +92,9 @@ const nextConfig: NextConfig = {
 
   // Speed: Tree-shake and split heavy libraries into smaller chunks
   experimental: {
+    // Media uploads (40 MB max) pass through /api/media/upload. Next cuts
+    // larger bodies off silently at 10 MB by default.
+    proxyClientMaxBodySize: "45mb",
     optimizePackageImports: [
       "lucide-react",
       "date-fns",

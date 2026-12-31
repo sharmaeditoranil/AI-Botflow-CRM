@@ -64,6 +64,8 @@ export interface MirrorInboundMediaArgs {
   fileName?: string | null;
   /** Meta's message timestamp (epoch SECONDS) — keeps download names distinct. */
   messageTimestamp?: string | number | null;
+  /** Largest file to copy; defaults to the Supabase bucket's 16 MB. */
+  maxBytes?: number;
   /** Injected in tests. */
   download?: typeof downloadMedia;
 }
@@ -159,18 +161,19 @@ export async function mirrorInboundMedia(
     fileSize,
     fileName,
     messageTimestamp,
+    maxBytes = MEDIA_MAX_BYTES,
     download = downloadMedia,
   } = args;
 
   const normalizedMime = normalizeMimeType(mimeType);
 
   // Skip oversized media BEFORE spending the transfer. The bucket
-  // rejects anything past its 16 MB `file_size_limit` anyway, and Meta
+  // rejects anything past its limit anyway, and Meta
   // allows documents up to 100 MB, so this is a real case rather than a
   // defensive one.
-  if (typeof fileSize === "number" && fileSize > MEDIA_MAX_BYTES) {
+  if (typeof fileSize === "number" && fileSize > maxBytes) {
     console.warn(
-      `[mirror-media] skipping ${mediaId}: ${fileSize} bytes exceeds the ${MEDIA_MAX_BYTES}-byte bucket limit`,
+      `[mirror-media] skipping ${mediaId}: ${fileSize} bytes exceeds the ${maxBytes}-byte limit`,
     );
     return null;
   }
@@ -181,9 +184,9 @@ export async function mirrorInboundMedia(
     // Meta's `file_size` is advisory; the transfer is the truth. Check
     // again so an understated size can't push a rejected upload onto
     // the bucket.
-    if (buffer.byteLength > MEDIA_MAX_BYTES) {
+    if (buffer.byteLength > maxBytes) {
       console.warn(
-        `[mirror-media] skipping ${mediaId}: downloaded ${buffer.byteLength} bytes, over the ${MEDIA_MAX_BYTES}-byte bucket limit`,
+        `[mirror-media] skipping ${mediaId}: downloaded ${buffer.byteLength} bytes, over the ${maxBytes}-byte limit`,
       );
       return null;
     }

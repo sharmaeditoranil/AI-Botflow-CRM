@@ -3,6 +3,8 @@ import { statusUpdateQueue } from '@/lib/webhooks/status-queue'
 import { createClient } from '@supabase/supabase-js'
 import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption'
 import { getMediaUrl, downloadMedia } from '@/lib/whatsapp/meta-api'
+import { maxMirrorBytes, mediaStorage } from '@/lib/storage/bunny'
+import { MEDIA_MAX_BYTES } from '@/lib/storage/upload-media'
 import { mirrorInboundMedia } from '@/lib/whatsapp/mirror-inbound-media'
 import { normalizePhone } from '@/lib/whatsapp/phone-utils'
 import {
@@ -1248,7 +1250,8 @@ async function parseMessageContent(
 
       if (mirror) {
         const mirrored = await mirrorInboundMedia({
-          storage: supabaseAdmin().storage,
+          storage: mediaStorage(supabaseAdmin().storage),
+          maxBytes: maxMirrorBytes(MEDIA_MAX_BYTES),
           accountId: mirror.accountId,
           mediaId,
           downloadUrl: info.url,

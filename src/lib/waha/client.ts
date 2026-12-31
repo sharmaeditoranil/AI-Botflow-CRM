@@ -462,6 +462,12 @@ export async function sendWahaText(
 }
 
 /**
+ * WAHA downloads the file and uploads it to WhatsApp before answering. Giving
+ * up early reports a sent file as failed, or sends it a second time.
+ */
+const MEDIA_SEND_TIMEOUT_MS = 120_000;
+
+/**
  * Send image / media through WhatsApp Web (WAHA).
  */
 export async function sendWahaImage(
@@ -481,6 +487,7 @@ export async function sendWahaImage(
       file: { url: mediaUrl },
       caption: caption || '',
     }),
+    signal: AbortSignal.timeout(MEDIA_SEND_TIMEOUT_MS),
   });
 
   if (!res.ok) {
@@ -519,6 +526,7 @@ export async function sendWahaMedia(
       file: { url: mediaUrl },
       caption: caption || '',
     }),
+    signal: AbortSignal.timeout(MEDIA_SEND_TIMEOUT_MS),
   });
 
   // Fallback to /api/sendFile if /api/sendVideo is unsupported on the WAHA engine
@@ -532,6 +540,7 @@ export async function sendWahaMedia(
         file: { url: mediaUrl },
         caption: caption || '',
       }),
+      signal: AbortSignal.timeout(MEDIA_SEND_TIMEOUT_MS),
     });
   }
 

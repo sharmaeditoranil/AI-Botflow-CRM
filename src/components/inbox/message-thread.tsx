@@ -1342,6 +1342,14 @@ export function MessageThread({
       <MessageComposer
         conversationId={conversation.id}
         channel={channel}
+        largeVideoAs={
+          channel !== "whatsapp"
+            ? undefined
+            : ((conversation?.whatsapp_config_id ? numberById(conversation.whatsapp_config_id) : null) ?? defaultNumber)
+                  ?.waba_id === "waha"
+              ? "video"
+              : "document"
+        }
         sessionExpired={channel === "whatsapp" ? sessionInfo.expired : false}
         onSend={handleSend}
         onSendMedia={handleSendMedia}

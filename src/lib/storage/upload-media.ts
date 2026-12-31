@@ -34,6 +34,13 @@ export const MEDIA_MAX_BYTES_BY_KIND = {
 } as const;
 
 /**
+ * Videos and documents up to this size can be sent from the inbox while
+ * Bunny.net storage is on; Supabase's buckets stop at 16 MB. Kept under the
+ * server's 50 MB request limit (nginx).
+ */
+export const LARGE_MEDIA_MAX_BYTES = 40 * 1024 * 1024;
+
+/**
  * Build the account-scoped object path for an upload. Pure + exported so
  * it can be unit-tested without a Supabase client.
  *
@@ -83,6 +90,44 @@ export interface UploadAccountMediaResult {
   path: string;
 }
 
+/** Marks a `path` that lives on Bunny.net rather than in Supabase Storage. */
+const BUNNY_PATH = "bunny:";
+
+let bunnyEnabled: Promise<boolean> | null = null;
+
+export function isBunnyEnabled(): Promise<boolean> {
+  bunnyEnabled ??= fetch("/api/media/upload")
+    .then(async (res) => res.ok && Boolean((await res.json()).enabled))
+    .catch(() => false)
+    .then((enabled) => {
+      // Ask again next time, so switching Bunny on needs no page reload.
+      if (!enabled) bunnyEnabled = null;
+      return enabled;
+    });
+  return bunnyEnabled;
+}
+
+/** Null means "use Supabase": Bunny is off, or the upload didn't work. */
+async function uploadToBunny(
+  bucket: string,
+  file: File,
+): Promise<UploadAccountMediaResult | null> {
+  if (!(await isBunnyEnabled())) return null;
+  try {
+    const query = new URLSearchParams({ bucket, name: file.name, size: String(file.size) });
+    const res = await fetch(`/api/media/upload?${query}`, {
+      method: "POST",
+      headers: { "Content-Type": file.type || "application/octet-stream" },
+      body: file,
+    });
+    if (!res.ok) return null;
+    const { publicUrl, path } = await res.json();
+    return { publicUrl, path: `${BUNNY_PATH}${path}` };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Upload a file to an account-scoped Storage bucket and return its public
  * URL. Throws with a user-facing message on auth / account-resolution /
@@ -95,6 +140,12 @@ export async function uploadAccountMedia(
   bucket: string,
   file: File,
 ): Promise<UploadAccountMediaResult> {
+  const onBunny = await uploadToBunny(bucket, file);
+  if (onBunny) return onBunny;
+  if (file.size > MEDIA_MAX_BYTES) {
+    throw new Error("Large file upload failed. Please try again.");
+  }
+
   const supabase = createClient();
 
   const {
@@ -146,6 +197,11 @@ export async function deleteAccountMedia(
   bucket: string,
   path: string,
 ): Promise<void> {
+  if (path.startsWith(BUNNY_PATH)) {
+    const query = new URLSearchParams({ path: path.slice(BUNNY_PATH.length) });
+    await fetch(`/api/media/upload?${query}`, { method: "DELETE" });
+    return;
+  }
   const supabase = createClient();
   const { error } = await supabase.storage.from(bucket).remove([path]);
   if (error) throw new Error(error.message);

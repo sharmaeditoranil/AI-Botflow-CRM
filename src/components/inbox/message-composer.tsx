@@ -47,6 +47,8 @@ import { toast } from "sonner";
 import {
   uploadAccountMedia,
   deleteAccountMedia,
+  isBunnyEnabled,
+  LARGE_MEDIA_MAX_BYTES,
   MEDIA_MAX_BYTES_BY_KIND,
 } from "@/lib/storage/upload-media";
 import { ReplyQuote } from "./reply-quote";
@@ -117,6 +119,11 @@ interface MediaDraft {
 interface MessageComposerProps {
   conversationId: string;
   channel?: "whatsapp" | "facebook" | "instagram";
+  /**
+   * How a video over 16 MB is sent. Meta's API only takes it as a document;
+   * WhatsApp Web sends it as a video. Unset: large files are not allowed.
+   */
+  largeVideoAs?: "video" | "document";
   sessionExpired: boolean;
   onSend: (text: string, replyToId?: string) => void;
   onSendMedia: (payload: SendMediaPayload) => void;
@@ -140,6 +147,7 @@ const OPUS_ENCODER_PATH = "/opus/encoderWorker.min.js";
 export function MessageComposer({
   conversationId,
   channel = "whatsapp",
+  largeVideoAs,
   sessionExpired,
   onSend,
   onSendMedia,
@@ -396,7 +404,16 @@ export function MessageComposer({
       // Per-kind ceiling mirrors Meta's caps (image 5 MB, etc.) so we
       // reject before upload rather than orphaning an object that Meta
       // would then refuse at send.
-      const max = MEDIA_MAX_BYTES_BY_KIND[kind];
+      let max: number = MEDIA_MAX_BYTES_BY_KIND[kind];
+      if (
+        file.size > max &&
+        largeVideoAs &&
+        (kind === "video" || kind === "document") &&
+        (await isBunnyEnabled())
+      ) {
+        max = LARGE_MEDIA_MAX_BYTES;
+        if (kind === "video") kind = largeVideoAs;
+      }
       if (file.size > max) {
         toast.error(
           `File is ${(file.size / 1024 / 1024).toFixed(1)} MB — ${kind} limit is ${Math.round(
@@ -417,7 +434,7 @@ export function MessageComposer({
         setBusy(false);
       }
     },
-    [removeStaged],
+    [removeStaged, largeVideoAs],
   );
 
   const handlePicked = useCallback(
