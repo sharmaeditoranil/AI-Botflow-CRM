@@ -73,8 +73,8 @@ def api(method, path, key, data=None):
     if status == 401:
         raise BadKey("Bunny did not accept this API key.")
     if status == 403:
-        raise Stop("The key is right but is missing a permission or the IP. It needs Read and Create "
-                   "for Storage Zone and Pull Zone (All), and Allowed IPs empty or 88.222.242.85.")
+        what = ("create" if method == "POST" else "read") + (" a pull zone" if "pullzone" in path else " a storage zone")
+        raise Stop(f"This key may not {what}. Use the main key from Account > API key, which can do everything.")
     if status not in (200, 201):
         try:
             message = json.loads(raw).get("Message") or ""
@@ -120,6 +120,8 @@ def find_or_create_zones(key):
         say("  Bunny does not share the storage password with this kind of key.\n"
             f"  Open Storage > {zone['Name']} > FTP & API Access and copy the Password.")
         zone["Password"] = clean_key(getpass.getpass("Paste that password and press Enter (it stays hidden): "))
+        if not zone["Password"] or zone["Password"] == key:
+            raise Stop("That was not the storage password.")
     zone["StorageHostname"] = zone.get("StorageHostname") or "sg.storage.bunnycdn.com"
 
     pull = find_pull(key, zone)
@@ -150,6 +152,8 @@ def check(zone, host, attempts=18, wait=5):
         status, _ = call("PUT", url, zone["Password"], b"ok", "text/plain")
         if status == 201:
             break
+        if status == 401 and left <= attempts - 3:
+            raise Stop("Bunny did not accept the storage password.")
         if left == 1:
             raise Stop(f"Test upload failed (error {status}).")
         time.sleep(wait)
@@ -191,15 +195,14 @@ def clean_key(typed):
     typed = re.sub(r"\x1b\[[0-9;]*[~A-Za-z]", "", typed)
     key = re.sub(r"[^A-Za-z0-9_-]", "", typed)
     # The hidden field makes people paste two or three times; keep one copy.
-    parts = [part for part in re.split(r"(?=bnyscpd_)", key) if part]
-    return parts[0] if len(set(parts)) == 1 else key
+    repeated = re.fullmatch(r"(.{20,}?)\1+", key)
+    return repeated.group(1) if repeated else key
 
 
 def describe(key):
     """What arrived, without showing it."""
-    kind = "starts with bnyscpd_" if key.startswith("bnyscpd_") else "does NOT start with bnyscpd_"
-    twice = " It looks pasted twice." if key.count("bnyscpd_") > 1 else ""
-    return f"received {len(key)} characters, {kind}.{twice}"
+    kind = "a limited (scoped) key" if key.startswith("bnyscpd_") else "a main account key"
+    return f"received {len(key)} characters, looks like {kind}."
 
 
 def ask_key(attempts=5):
