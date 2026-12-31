@@ -31,6 +31,7 @@ import {
   parseDealLeadDetails,
 } from '@/lib/pipelines/deal-merger'
 import { ensureDefaultPipelineForAccount } from '@/lib/pipelines/default-pipeline'
+import { NO_NAME_FALLBACK, pickRealName, realName } from '@/lib/contacts/real-name'
 import { getDefaultWhatsAppNumber } from '@/lib/whatsapp/numbers'
 import { findOrCreateNumberConversation } from '@/lib/conversations/number-conversation'
 import {
@@ -390,7 +391,7 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
     case 'send_message': {
       const cfg = step.step_config as SendMessageStepConfig
       if (!args.contactId) throw new Error('send_message needs a contact')
-      const text = interpolate(cfg.text, args)
+      const text = interpolate(cfg.text, await withCustomerName(cfg.text, args))
       if (!text.trim()) throw new Error('send_message has empty text')
       const conversationId = await resolveConversationId(args)
       const { whatsapp_message_id } = await engineSendText({
@@ -477,11 +478,7 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
             mappingLower.includes('customer') ||
             (i === 1 && !rawMapping)
           ) {
-            resolved =
-              (args.context.vars?.name as string) ||
-              (args.context.vars?.['customer name'] as string) ||
-              contactName ||
-              'Customer'
+            resolved = customerName(args, contactName) || NO_NAME_FALLBACK
           } else if (mappingLower.includes('phone') || mappingLower.includes('mobile')) {
             resolved = contactPhone || (args.context.vars?.phone as string) || ''
           } else if (
@@ -1006,6 +1003,53 @@ function waitMs(cfg: WaitStepConfig): number {
   return Math.max(1_000, cfg.amount * unitMs)
 }
 
+/** Mappings that mean "the customer's name". */
+const CUSTOMER_NAME_KEYS = new Set([
+  'webhook.name',
+  'contact.name',
+  'customer.name',
+  'customer name',
+  'name',
+])
+
+/** The customer's real name from the event, else the contact, else ''. */
+function customerName(args: ExecuteArgs, contactName?: string | null): string {
+  const vars = args.context.vars
+  const payload = args.context.webhook_payload as Record<string, unknown> | null | undefined
+  return pickRealName(
+    payload?.name,
+    vars?.name,
+    vars?.['webhook.name'],
+    vars?.['customer name'],
+    contactName
+  )
+}
+
+/**
+ * For free text that uses a name variable: make sure `vars.name` holds a
+ * real name, reading the contact when the event did not carry one.
+ */
+async function withCustomerName(text: string, args: ExecuteArgs): Promise<ExecuteArgs> {
+  if (!/\{\{\s*(webhook\.|contact\.|vars\.)?name\s*\}\}/i.test(text)) return args
+  let name = customerName(args)
+  if (!name && args.contactId) {
+    const { data } = await supabaseAdmin()
+      .from('contacts')
+      .select('name')
+      .eq('id', args.contactId)
+      .maybeSingle()
+    name = realName(data?.name)
+  }
+  if (!name) return args
+  return {
+    ...args,
+    context: {
+      ...args.context,
+      vars: { ...(args.context.vars ?? {}), name, 'webhook.name': name },
+    },
+  }
+}
+
 function resolveVariableValue(
   templateVar: string,
   args: ExecuteArgs,
@@ -1022,6 +1066,13 @@ function resolveVariableValue(
   const match = trimmed.match(/^\{\{\s*([\w.\s-]+)\s*\}\}$/)
   const key = match ? match[1].trim() : trimmed
   const lower = key.toLowerCase()
+
+  // 0. "The customer's name", however it was picked. The name sent with the
+  //    event wins, then the name saved on the contact. Placeholders and
+  //    phone numbers never count as a name.
+  if (CUSTOMER_NAME_KEYS.has(lower)) {
+    return customerName(args, contactName) || NO_NAME_FALLBACK
+  }
 
   // 1. Webhook variables (e.g. "webhook.name", "webhook.amount", "webhook.payment.id", "webhook.customer.name")
   if (lower.startsWith('webhook.') || key.startsWith('webhook.')) {
@@ -1058,20 +1109,6 @@ function resolveVariableValue(
     }
     // Missing field falls back safely without error
     return ''
-  }
-
-  if (
-    lower === 'contact.name' ||
-    lower === 'name' ||
-    lower === 'customer.name' ||
-    lower === 'customer name'
-  ) {
-    return (
-      (args.context.vars?.name as string) ||
-      (args.context.vars?.['customer name'] as string) ||
-      contactName ||
-      'Customer'
-    )
   }
 
   if (
@@ -1116,11 +1153,15 @@ function interpolate(s: string, args: ExecuteArgs): string {
     const trimmedKey = String(key).trim()
     const lower = trimmedKey.toLowerCase()
 
+    if (CUSTOMER_NAME_KEYS.has(lower)) {
+      return customerName(args) || realName(findSmartName(args.context.vars))
+    }
+
     if (lower.startsWith('webhook.') || trimmedKey.startsWith('webhook.')) {
       const rawPath = trimmedKey.slice(8).trim()
       const payload = (args.context as any).webhook_payload || (args.context.vars as any)
       const val = extractValueByPath(payload, rawPath)
-      if (val !== null && val !== undefined) return String(val)
+      if (val !== null && val !== undefined && val !== '') return String(val)
       if (args.context.vars?.[trimmedKey] !== undefined) return String(args.context.vars[trimmedKey])
       if (args.context.vars?.[rawPath] !== undefined) return String(args.context.vars[rawPath])
       return ''
@@ -1140,7 +1181,6 @@ function interpolate(s: string, args: ExecuteArgs): string {
     }
     if (ns === 'contact') {
       if (prop === 'id') return String(args.contactId ?? '')
-      if (prop === 'name') return (args.context.vars?.name as string) || findSmartName(args.context.vars) || ''
       if (prop === 'phone') return (args.context.vars?.phone as string) || ''
       if (prop === 'email') return (args.context.vars?.email as string) || findSmartEmail(args.context.vars) || ''
       if (prop === 'company') return (args.context.vars?.company as string) || ''
@@ -1152,7 +1192,6 @@ function interpolate(s: string, args: ExecuteArgs): string {
       if (prop === 'id') return String(args.automation.id ?? '')
       if (prop === 'name') return String(args.automation.name ?? '')
     }
-    if (lower === 'name') return (args.context.vars?.name as string) || findSmartName(args.context.vars) || ''
     if (lower === 'phone' || lower === 'mobile') return (args.context.vars?.phone as string) || ''
     if (lower === 'service' || lower === 'services' || lower === 'service_name') {
       return (args.context.vars?.service as string) || findSmartService(args.context.vars) || ''

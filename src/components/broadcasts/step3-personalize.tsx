@@ -2,8 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { realName } from '@/lib/contacts/real-name';
 import { createClient } from '@/lib/supabase/client';
 import { Contact, CustomField, MessageTemplate } from '@/types';
+import { NameFallbackNotice } from '@/components/broadcasts/name-fallback-notice';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -342,7 +344,7 @@ export function Step3Personalize({
               ? todayIso
               : todayFormatted;
         } else if (mapping.type === 'field' && mapping.value) {
-          const rawName = contact.name ? contact.name.trim() : '';
+          const rawName = realName(contact.name);
           const firstName = rawName ? rawName.split(/\s+/)[0] : '';
           const fieldMap: Record<string, string | undefined> = {
             name: rawName,
@@ -808,6 +810,19 @@ export function Step3Personalize({
                     />
                   </div>
                 </div>
+
+                <NameFallbackNotice
+                  type={mapping.type}
+                  value={mapping.value}
+                  fallback={mapping.fallback}
+                  onUseAsFixedText={(text) =>
+                    updateVariable(key, {
+                      type: 'static',
+                      value: text,
+                      fallback: '',
+                    })
+                  }
+                />
               </div>
             );
           })}

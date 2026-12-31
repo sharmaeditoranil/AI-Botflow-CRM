@@ -281,7 +281,8 @@ export async function POST(req: NextRequest) {
                 adminSupabase,
                 auto.account_id,
                 recipientPhone,
-                recipientName || 'Customer'
+                // No name → pass none, so a saved real name is never replaced.
+                recipientName || null
               );
 
               const flatEvent = flattenPayload(event);
@@ -417,7 +418,8 @@ export async function POST(req: NextRequest) {
                 adminSupabase,
                 auto.account_id,
                 recipientPhone,
-                recipientName || 'Customer'
+                // No name → pass none, so a saved real name is never replaced.
+                recipientName || null
               );
 
               const flatFailEvent = flattenPayload(event);

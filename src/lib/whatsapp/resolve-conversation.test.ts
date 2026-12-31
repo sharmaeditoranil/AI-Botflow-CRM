@@ -27,6 +27,8 @@ interface Script {
   existingConversationByCall?: (({ id: string } | null))[];
   insertedConversationId?: string; // conversations insert -> single
   insertConversationError?: { code?: string } | null;
+  /** Filled by the stub with every contacts insert / update payload. */
+  contactWrites?: Record<string, unknown>[];
 }
 
 function makeDb(script: Script): SupabaseClient {
@@ -44,11 +46,13 @@ function makeDb(script: Script): SupabaseClient {
 
   const builder: Record<string, unknown> = {
     select: () => builder,
-    insert: () => {
+    insert: (payload: Record<string, unknown>) => {
+      if (table === 'contacts') script.contactWrites?.push(payload);
       mode = 'insert';
       return builder;
     },
-    update: () => {
+    update: (payload: Record<string, unknown>) => {
+      if (table === 'contacts') script.contactWrites?.push(payload);
       mode = 'update';
       return builder;
     },
@@ -195,6 +199,21 @@ describe('resolveConversationByPhone', () => {
       contactId: 'c2',
       contactCreated: true,
     });
+  });
+
+  it('never replaces a saved name with a placeholder', async () => {
+    const contactWrites: Record<string, unknown>[] = [];
+    const db = makeDb({
+      config: { user_id: 'owner-1' },
+      contactCandidates: [{ id: 'c1', phone: '14155550123', name: 'Jane' }],
+      existingConversation: { id: 'cv1' },
+      contactWrites,
+    });
+    await resolveConversationByPhone(db, 'acct', '+14155550123', 'Customer');
+    expect(contactWrites).toEqual([]);
+
+    await resolveConversationByPhone(db, 'acct', '+14155550123', 'Jane Doe');
+    expect(contactWrites).toEqual([expect.objectContaining({ name: 'Jane Doe' })]);
   });
 
   it('re-resolves an existing contact when the insert loses a unique race', async () => {

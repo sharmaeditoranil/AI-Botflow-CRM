@@ -1221,10 +1221,11 @@ export function TemplateManager() {
                   {form.body_samples.map((val, i) => {
                     const varNum = i + 1;
                     const key = String(varNum);
-                    const mapping = form.variable_mapping[key] ?? {
-                      type: 'field',
-                      value: 'name',
-                    };
+                    const mapping =
+                      form.variable_mapping[key] ??
+                      (i === 0
+                        ? { type: 'field', value: 'name' }
+                        : { type: 'static', value: '' });
                     return (
                       <div
                         key={i}

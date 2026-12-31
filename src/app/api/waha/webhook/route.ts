@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { pickRealName, realName } from '@/lib/contacts/real-name';
 import { supabaseAdmin } from '@/lib/automations/admin-client';
 import { findOrCreateNumberConversation } from '@/lib/conversations/number-conversation';
 import { findExistingContact } from '@/lib/contacts/dedupe';
@@ -309,8 +310,12 @@ async function processMessageEvent(session: string, payload: any, messageId: str
     }
   }
 
-  const newNameCandidate = resolvedName || payload?._data?.notifyName || payload?.pushname;
-  if (newNameCandidate && contact.name && (contact.name.startsWith('+') || contact.name.startsWith('91'))) {
+  // On our own messages the push name is ours, not the customer's.
+  const newNameCandidate = pickRealName(
+    resolvedName,
+    ...(isFromMe ? [] : [payload?._data?.notifyName, payload?.pushname])
+  );
+  if (newNameCandidate && !realName(contact.name)) {
     await db
       .from('contacts')
       .update({ name: newNameCandidate })

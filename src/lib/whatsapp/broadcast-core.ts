@@ -352,10 +352,7 @@ export async function sendBroadcastMessageToRecipient(
 
   const isCustom = isCustomBroadcastTemplate(templateName);
   const bodyParams = templateBodyParams(params, messageParams);
-  const resolvedBody =
-    templateContentText(templateRow, bodyParams, templateRow?.body_text ?? '') ||
-    templateRow?.body_text ||
-    '';
+  const resolvedBody = templateContentText(templateRow, bodyParams) ?? '';
 
   const mediaUrl =
     messageParams?.headerMediaUrl ||
@@ -820,12 +817,7 @@ export async function recordBroadcastMessageInInbox(
     });
 
     const bodyParams = templateBodyParams(input.params, input.messageParams);
-    let persistedText =
-      templateContentText(
-        input.templateRow,
-        bodyParams,
-        input.templateRow?.body_text ?? null
-      ) || '';
+    let persistedText = templateContentText(input.templateRow, bodyParams) || '';
 
     const isCustom = isCustomBroadcastTemplate(input.templateName);
     const buttons = Array.isArray(input.templateRow?.buttons)

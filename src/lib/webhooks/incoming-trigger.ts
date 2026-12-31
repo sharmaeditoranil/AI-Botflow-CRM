@@ -6,6 +6,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { WebhookTrigger } from '@/types';
+import { pickRealName, realName } from '@/lib/contacts/real-name';
 import { resolveConversationByPhone } from '@/lib/whatsapp/resolve-conversation';
 import {
   sendMessageToConversation,
@@ -1397,13 +1398,14 @@ export async function processIncomingWebhook(
   // 5. Extract contact name with smart fallbacks
   // A name path the user set on this trigger wins over the caller's guess.
   const name =
-    (typedTrigger.name_path ? extractValueByPath(payload, typedTrigger.name_path) : null) ||
-    options.overrideRecipientName ||
-    findSmartName(payload) ||
-    undefined;
+    pickRealName(
+      typedTrigger.name_path ? extractValueByPath(payload, typedTrigger.name_path) : null,
+      options.overrideRecipientName,
+      findSmartName(payload)
+    ) || undefined;
 
   // 6. Extract template variables (with fallback name support for empty fields)
-  const { params: templateParams, mappedValues } = extractTemplateVariables(
+  let { params: templateParams, mappedValues } = extractTemplateVariables(
     payload,
     typedTrigger.variable_mappings || {},
     name
@@ -1464,6 +1466,23 @@ export async function processIncomingWebhook(
       phone,
       name
     );
+
+    // The payload had no name: use the one saved on the contact.
+    if (!name) {
+      const { data: saved } = await supabase
+        .from('contacts')
+        .select('name')
+        .eq('id', resolved.contactId)
+        .maybeSingle();
+      const savedName = realName(saved?.name);
+      if (savedName) {
+        ({ params: templateParams, mappedValues } = extractTemplateVariables(
+          payload,
+          typedTrigger.variable_mappings || {},
+          savedName
+        ));
+      }
+    }
 
     // 7. Send the WhatsApp template message using the existing send core
     const sendResult = await sendMessageToConversation(

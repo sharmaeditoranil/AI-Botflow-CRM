@@ -935,6 +935,8 @@
         "saveAsTemplateDefault": "Save these variable mappings as default for this template",
         "mappingSavedDefault": "Saved as template default mapping!",
         "typeDate": "Today's Date",
+        "nameFallbackWarning": "대체 텍스트는 이름이 없는 연락처에만 전송됩니다. 다른 사람에게는 본인 이름이 들어갑니다. 모두에게 보내려면 고정 텍스트로 바꾸세요.",
+        "useAsFixedText": "모두에게 이 텍스트 보내기",
         "fallback": "Fallback Value (if empty)",
         "fallbackPlaceholder": "e.g. Customer"
       },

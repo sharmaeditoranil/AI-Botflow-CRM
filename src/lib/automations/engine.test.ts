@@ -112,7 +112,7 @@ import {
   triggerMatches,
   drainDuePendingExecutions,
 } from "./engine";
-import { engineSendTemplate } from "./meta-send";
+import { engineSendTemplate, engineSendText } from "./meta-send";
 import type { Automation, KeywordMatchTriggerConfig } from "@/types";
 
 const ACCOUNT = "acct-1";
@@ -726,3 +726,69 @@ describe("executeAutomation with webhook variable mapping", () => {
 });
 
 
+
+describe("customer name variable", () => {
+  const auto = {
+    id: "auto-name",
+    account_id: ACCOUNT,
+    user_id: "user-1",
+    name: "Payment Alert",
+    trigger_type: "incoming_webhook",
+    trigger_config: {},
+    is_active: true,
+  } as unknown as Automation;
+
+  async function run(
+    stepType: "send_template" | "send_message",
+    savedName: string | null,
+    vars: Record<string, unknown>,
+    payload: Record<string, unknown> = { amount: "499" },
+  ) {
+    vi.mocked(engineSendTemplate).mockClear();
+    vi.mocked(engineSendText).mockClear();
+    h.state.owned = { id: "contact-1", name: savedName } as unknown as { id: string };
+    h.state.steps = [
+      {
+        id: "s1",
+        automation_id: "auto-name",
+        parent_step_id: null,
+        branch: null,
+        step_type: stepType,
+        step_config:
+          stepType === "send_template"
+            ? { template_name: "t", language: "en", variables: { "1": "webhook.name", "2": "{{contact.name}}" } }
+            : { text: "Hi {{contact.name}} / {{webhook.name}}" },
+        position: 0,
+      },
+    ];
+    await executeAutomation(auto, {
+      accountId: ACCOUNT,
+      triggerType: "incoming_webhook",
+      contactId: "contact-1",
+      context: { conversation_id: "conv-1", webhook_payload: payload, vars },
+    });
+    return stepType === "send_template"
+      ? vi.mocked(engineSendTemplate).mock.calls[0]?.[0].params
+      : vi.mocked(engineSendText).mock.calls[0]?.[0].text;
+  }
+
+  it("uses the saved contact name when the event has none", async () => {
+    expect(await run("send_template", "Pramod Tyagi", { name: "" })).toEqual(["Pramod Tyagi", "Pramod Tyagi"]);
+    expect(await run("send_message", "Pramod Tyagi", {})).toBe("Hi Pramod Tyagi / Pramod Tyagi");
+  });
+
+  it("does not let a placeholder in the event beat the saved name", async () => {
+    expect(await run("send_template", "Pramod Tyagi", { name: "Customer", "webhook.name": "Customer" })).toEqual([
+      "Pramod Tyagi",
+      "Pramod Tyagi",
+    ]);
+  });
+
+  it("prefers the name that came with the event", async () => {
+    expect(await run("send_template", "Old Name", { name: "Anita" })).toEqual(["Anita", "Anita"]);
+  });
+
+  it("never sends a phone number as the name", async () => {
+    expect(await run("send_template", "+919876543210", {})).toEqual(["Customer", "Customer"]);
+  });
+});

@@ -22,6 +22,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { findExistingContact, isUniqueViolation } from '@/lib/contacts/dedupe';
 import { sanitizePhoneForMeta, isValidE164 } from '@/lib/whatsapp/phone-utils';
+import { realName } from '@/lib/contacts/real-name';
 import { SendMessageError } from '@/lib/whatsapp/send-message';
 import { resolveWhatsAppNumber } from '@/lib/whatsapp/numbers';
 import { findOrCreateNumberConversation } from '@/lib/conversations/number-conversation';
@@ -100,13 +101,16 @@ export async function resolveConversationByPhone(
   // ---- contact -------------------------------------------------
   let contactId: string;
   let contactCreated = false;
+  // A placeholder ("Customer") or a bare number is not a name: it must
+  // never replace the real name already saved on the contact.
+  const givenName = realName(name);
 
   if (existing) {
     contactId = existing.id;
-    if (name && name !== existing.name) {
+    if (givenName && givenName !== existing.name) {
       await db
         .from('contacts')
-        .update({ name, updated_at: new Date().toISOString() })
+        .update({ name: givenName, updated_at: new Date().toISOString() })
         .eq('id', existing.id);
     }
   } else {
@@ -116,7 +120,7 @@ export async function resolveConversationByPhone(
         account_id: accountId,
         user_id: ownerUserId,
         phone: sanitized,
-        name: name || sanitized,
+        name: givenName || sanitized,
       })
       .select('id')
       .single();

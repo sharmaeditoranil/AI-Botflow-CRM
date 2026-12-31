@@ -891,6 +891,8 @@
         "selectContactField": "Select field...",
         "customField": "Custom Field",
         "selectCustomField": "Select custom field...",
+        "nameFallbackWarning": "The text typed as fallback goes only to contacts without a name. Everyone else gets their own name here. To send this text to everyone, make it fixed text.",
+        "useAsFixedText": "Send this text to everyone",
         "fallback": "Fallback Value (if empty)",
         "fallbackPlaceholder": "e.g. Customer",
         "preview": "WhatsApp Message Preview",

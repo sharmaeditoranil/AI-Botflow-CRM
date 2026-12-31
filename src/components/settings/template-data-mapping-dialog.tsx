@@ -10,6 +10,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog';
+import { NameFallbackNotice } from '@/components/broadcasts/name-fallback-notice';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -98,12 +99,9 @@ export function TemplateDataMappingDialog({
             label: 'Full Name',
           };
         } else {
-          current[key] = {
-            type: 'field',
-            value: 'name',
-            fallback: '',
-            label: 'Full Name',
-          };
+          // Later variables are usually details or a link. Guessing "name"
+          // here once sent people their own name in place of both.
+          current[key] = { type: 'static', value: '' };
         }
       }
     }
@@ -479,6 +477,19 @@ export function TemplateDataMappingDialog({
                           />
                         </div>
                       </div>
+
+                      <NameFallbackNotice
+                        type={conf.type}
+                        value={conf.value}
+                        fallback={conf.fallback}
+                        onUseAsFixedText={(text) =>
+                          updateVariable(key, {
+                            type: 'static',
+                            value: text,
+                            fallback: '',
+                          })
+                        }
+                      />
                     </div>
                   );
                 })}

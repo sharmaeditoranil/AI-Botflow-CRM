@@ -20,6 +20,7 @@ import {
 } from '@/lib/webhooks/incoming-trigger';
 import { executeAutomation, drainDuePendingExecutions } from '@/lib/automations/engine';
 import { startAutomationSweeper } from '@/lib/automations/sweeper';
+import { realName } from '@/lib/contacts/real-name';
 import { resolveConversationByPhone } from '@/lib/whatsapp/resolve-conversation';
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 
@@ -586,8 +587,9 @@ async function executeIncomingWebhook(
       for (const [k, v] of Object.entries(flattened)) {
         enrichedVars[`webhook.${k}`] = v;
       }
-      const templateDisplayName =
-        contactName && contactName !== 'Webhook Lead' ? contactName : 'Customer';
+      // Empty when the payload has no real name: the automation engine then
+      // uses the name saved on the contact instead of a placeholder.
+      const templateDisplayName = realName(foundName);
       enrichedVars.name = templateDisplayName;
       enrichedVars.phone = String(rawPhone);
       enrichedVars['webhook.name'] = templateDisplayName;

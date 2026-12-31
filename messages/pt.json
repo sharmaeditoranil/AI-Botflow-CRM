@@ -935,6 +935,8 @@
         "saveAsTemplateDefault": "Save these variable mappings as default for this template",
         "mappingSavedDefault": "Saved as template default mapping!",
         "typeDate": "Today's Date",
+        "nameFallbackWarning": "O texto alternativo só chega aos contatos sem nome. Os demais recebem o próprio nome aqui. Para enviá-lo a todos, use texto fixo.",
+        "useAsFixedText": "Enviar este texto a todos",
         "fallback": "Fallback Value (if empty)",
         "fallbackPlaceholder": "e.g. Customer"
       },

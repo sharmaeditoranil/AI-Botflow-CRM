@@ -3,8 +3,11 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   createBroadcast,
   finalizeBroadcastStatus,
+  sendBroadcastMessageToRecipient,
   BroadcastError,
 } from './broadcast-core';
+import { sendWahaText } from '@/lib/waha/client';
+import type { MessageTemplate } from '@/types';
 
 // Contact resolution and token decryption are exercised elsewhere — stub
 // them so these tests focus on the persistence boundary.
@@ -13,6 +16,11 @@ vi.mock('@/lib/whatsapp/encryption', () => ({
 }));
 vi.mock('@/lib/api/v1/contacts', () => ({
   findOrCreateContact: vi.fn(async () => ({ id: 'c1' })),
+}));
+
+vi.mock('@/lib/waha/client', async (original) => ({
+  ...(await original<typeof import('@/lib/waha/client')>()),
+  sendWahaText: vi.fn(),
 }));
 
 // These assertions all fire in the pure validation prologue, before
@@ -216,5 +224,26 @@ describe('finalizeBroadcastStatus', () => {
       'b-1',
     );
     expect(writes.update?.status).toBe('sent');
+  });
+});
+
+describe('sendBroadcastMessageToRecipient — variables', () => {
+  it('fills the variables in a WhatsApp Web broadcast', async () => {
+    vi.mocked(sendWahaText).mockResolvedValue({ success: true, messageId: 'w1' });
+    await sendBroadcastMessageToRecipient({
+      wabaId: 'waha',
+      phoneNumberId: 'session-1',
+      accessToken: '',
+      toPhone: '919876543210',
+      templateName: 'greeting',
+      templateLanguage: 'en',
+      templateRow: { body_text: 'Hi {{1}}, batch {{2}}' } as MessageTemplate,
+      params: ['Rahul', 'Monday'],
+    });
+    expect(sendWahaText).toHaveBeenCalledWith(
+      'session-1',
+      '919876543210',
+      'Hi Rahul, batch Monday'
+    );
   });
 });

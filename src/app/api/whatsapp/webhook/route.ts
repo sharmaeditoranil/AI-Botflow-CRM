@@ -1,4 +1,5 @@
 import { NextResponse, after } from 'next/server'
+import { realName } from '@/lib/contacts/real-name'
 import { statusUpdateQueue } from '@/lib/webhooks/status-queue'
 import { createClient } from '@supabase/supabase-js'
 import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption'
@@ -1470,7 +1471,8 @@ function contactIdentityPatch(
   // on every inbound message from a contact with no WhatsApp profile
   // name.
   const name = identity.name || identity.waUsername
-  if (name && name !== existing.name) patch.name = name
+  // An emoji-only or numeric profile name must not replace a real one.
+  if (realName(name) && name !== existing.name) patch.name = name
 
   if (identity.waUserId && identity.waUserId !== existing.wa_user_id) {
     patch.wa_user_id = identity.waUserId
