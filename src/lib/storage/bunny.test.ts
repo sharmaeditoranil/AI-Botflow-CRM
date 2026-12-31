@@ -44,7 +44,11 @@ describe('mediaStorage', () => {
       'https://sg.storage.bunnycdn.com/zone/chat-media/account-1/inbound/a.jpg',
     )
     expect(fetchMock.mock.calls[0][1].headers.AccessKey).toBe('secret')
+    expect(fetchMock.mock.calls[0][1].headers['Override-Content-Type']).toBe('image/jpeg')
     expect(upload).not.toHaveBeenCalled()
+
+    await bucket.upload('account-1/inbound/a.html', Buffer.from('x'), { ...opts, contentType: 'text/html' })
+    expect(fetchMock.mock.calls[1][1].headers['Override-Content-Type']).toBe('application/octet-stream')
   })
 
   it('falls back to Supabase when Bunny fails', async () => {

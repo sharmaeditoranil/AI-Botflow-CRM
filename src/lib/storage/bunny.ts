@@ -50,9 +50,19 @@ export async function bunnyUpload(
   contentType: string,
 ): Promise<string> {
   const config = requireConfig();
+  // Bunny otherwise guesses from the extension and serves voice notes
+  // (.oga, .opus, .amr, .aac) as plain downloads. Web pages sent by a
+  // customer stay downloads.
+  const servedAs = /^(text\/html|application\/xhtml\+xml|image\/svg\+xml)$/.test(contentType)
+    ? "application/octet-stream"
+    : contentType;
   const res = await fetch(`${config.apiBase}/${encodePath(path)}`, {
     method: "PUT",
-    headers: { AccessKey: config.password, "Content-Type": contentType },
+    headers: {
+      AccessKey: config.password,
+      "Content-Type": servedAs,
+      "Override-Content-Type": servedAs,
+    },
     body: body as BodyInit,
     signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
   });
