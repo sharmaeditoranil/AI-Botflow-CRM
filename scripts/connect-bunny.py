@@ -36,6 +36,10 @@ class Stop(Exception):
     """A problem to show the user in plain words."""
 
 
+class BadKey(Stop):
+    """Bunny rejected the key itself."""
+
+
 def call(method, url, key=None, body=None, content_type="application/json"):
     """Returns (status, bytes); HTTP errors are returned, not raised."""
     headers = {"Accept": "*/*"}
@@ -56,7 +60,10 @@ def call(method, url, key=None, body=None, content_type="application/json"):
 def api(method, path, key, data=None):
     status, raw = call(method, API + path, key, None if data is None else json.dumps(data).encode())
     if status == 401:
-        raise Stop("Bunny did not accept this API key. Copy it again from Account > API key.")
+        raise BadKey("Bunny did not accept this API key.")
+    if status == 403:
+        raise Stop("The key is right but is missing a permission or the IP. It needs Read and Create "
+                   "for Storage Zone and Pull Zone (All), and Allowed IPs empty or 88.222.242.85.")
     if status not in (200, 201):
         try:
             message = json.loads(raw).get("Message") or ""
@@ -138,11 +145,39 @@ def save(zone, host, env_file=ENV_FILE):
     os.replace(tmp, env_file)
 
 
+def clean_key(typed):
+    """Drops spaces and the invisible characters some terminals add on paste."""
+    typed = re.sub(r"\x1b\[[0-9;]*[~A-Za-z]", "", typed)
+    return re.sub(r"[^A-Za-z0-9_-]", "", typed)
+
+
+def describe(key):
+    """What arrived, without showing it."""
+    kind = "starts with bnyscpd_" if key.startswith("bnyscpd_") else "does NOT start with bnyscpd_"
+    twice = " It looks pasted twice." if key.count("bnyscpd_") > 1 else ""
+    return f"received {len(key)} characters, {kind}.{twice}"
+
+
+def ask_key(attempts=5):
+    for left in range(attempts, 0, -1):
+        key = clean_key(getpass.getpass("Paste the Bunny API key and press Enter (it stays hidden): "))
+        if not key:
+            print("  Nothing was pasted. Try again.\n")
+            continue
+        print(f"  Key {describe(key)}")
+        try:
+            api("GET", "/storagezone?search=" + PREFIX, key)
+            print("  Key accepted.")
+            return key
+        except BadKey:
+            print("  Bunny did not accept it. Copy the whole key again"
+                  f"{' and try once more' if left > 1 else ''}.\n")
+    raise Stop("No working key was entered.")
+
+
 def main():
     print("\nBunny.net connection\n--------------------")
-    key = getpass.getpass("Paste the Bunny API key and press Enter (it stays hidden): ").strip()
-    if not key:
-        raise Stop("No key was entered.")
+    key = ask_key()
     print("\n1/3 Creating the storage...")
     zone, host = find_or_create_zones(key)
     print("2/3 Testing upload and viewing (up to 2 minutes)...")
