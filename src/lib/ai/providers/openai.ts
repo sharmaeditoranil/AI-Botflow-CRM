@@ -40,12 +40,15 @@ export async function generateOpenAi(args: ProviderArgs): Promise<ProviderResult
     ],
   }
 
-  const sendRequest = async (useMaxCompletionTokens: boolean) => {
+  const sendRequest = async (
+    useMaxCompletionTokens: boolean,
+    maxTokens = MAX_OUTPUT_TOKENS,
+  ) => {
     const body: Record<string, unknown> = { ...baseBody }
     if (useMaxCompletionTokens) {
-      body.max_completion_tokens = MAX_OUTPUT_TOKENS
+      body.max_completion_tokens = maxTokens
     } else {
-      body.max_tokens = MAX_OUTPUT_TOKENS
+      body.max_tokens = maxTokens
     }
     return fetch(OPENAI_URL, {
       method: 'POST',
@@ -58,9 +61,10 @@ export async function generateOpenAi(args: ProviderArgs): Promise<ProviderResult
     })
   }
 
+  let useCompletionTokens = !isLegacyModel
   let res: Response
   try {
-    res = await sendRequest(!isLegacyModel)
+    res = await sendRequest(useCompletionTokens)
     if (!res.ok && res.status === 400) {
       const cloned = res.clone()
       const errJson = (await cloned.json().catch(() => null)) as {
@@ -72,7 +76,8 @@ export async function generateOpenAi(args: ProviderArgs): Promise<ProviderResult
         msg.includes('max_completion_tokens') ||
         msg.includes('unsupported_parameter')
       ) {
-        res = await sendRequest(isLegacyModel)
+        useCompletionTokens = !useCompletionTokens
+        res = await sendRequest(useCompletionTokens)
       }
     }
   } catch (err) {
@@ -83,7 +88,20 @@ export async function generateOpenAi(args: ProviderArgs): Promise<ProviderResult
     throw await providerHttpError('OpenAI', res)
   }
 
-  const data = (await res.json().catch(() => null)) as OpenAiResponse | null
+  let data = (await res.json().catch(() => null)) as OpenAiResponse | null
+
+  // Newer models can spend the whole token budget thinking and return no
+  // text, which left the customer without a reply. Try once more with room.
+  if (!data?.choices?.[0]?.message?.content?.trim()) {
+    try {
+      res = await sendRequest(useCompletionTokens, MAX_OUTPUT_TOKENS * 3)
+    } catch (err) {
+      throw toNetworkError(err)
+    }
+    if (!res.ok) throw await providerHttpError('OpenAI', res)
+    data = (await res.json().catch(() => null)) as OpenAiResponse | null
+  }
+
   const text = data?.choices?.[0]?.message?.content
   if (!text || typeof text !== 'string' || !text.trim()) {
     throw new AiError('OpenAI returned an empty response.', {
