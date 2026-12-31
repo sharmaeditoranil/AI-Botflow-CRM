@@ -19,17 +19,12 @@ docker builder prune -f >/dev/null 2>&1
 journalctl --vacuum-size=100M >/dev/null 2>&1
 
 # These types up to 16 MB are copied to Supabase as they arrive, so the
-# server copy is a spare. Bigger files and other types exist only here.
+# server copy is a spare. Bigger files and other types exist only here and
+# are left to /etc/cron.d/waha-media-cleanup, which removes all media at 24 h.
 if [ "$(used)" -ge "$LIMIT" ]; then
   find "$MEDIA" -type f -mmin +360 -size -16000k \
     \( -name '*.jpeg' -o -name '*.jpg' -o -name '*.png' -o -name '*.webp' \
        -o -name '*.mp4' -o -name '*.oga' -o -name '*.m4a' -o -name '*.pdf' \) -delete
-fi
-
-# Last resort: a full disk stops logins and payments, so the oldest large
-# files go a day early.
-if [ "$(used)" -ge "$CRITICAL" ]; then
-  find "$MEDIA" -type f -mmin +1440 -delete
 fi
 
 end=$(used)
