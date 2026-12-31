@@ -145,7 +145,7 @@ describe('extractTemplateVariables', () => {
       '2': 'total',
     };
     const { params } = extractTemplateVariables(payload, mappings);
-    expect(params).toEqual(['Customer', '₹2,500']);
+    expect(params).toEqual(["Sir/Ma'am", '₹2,500']);
   });
 });
 

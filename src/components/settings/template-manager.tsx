@@ -19,6 +19,7 @@ import {
   FileText,
   CheckCircle2,
 } from 'lucide-react';
+import { NO_NAME_FALLBACK } from '@/lib/contacts/real-name';
 import { createClient } from '@/lib/supabase/client';
 import {
   uploadAccountMedia,
@@ -288,7 +289,7 @@ export function TemplateManager() {
       newMapping = {
         type: 'field',
         value: 'name',
-        fallback: 'Customer',
+        fallback: NO_NAME_FALLBACK,
         label: 'Full Name',
       };
       sample = 'Rahul Sharma';
@@ -296,7 +297,7 @@ export function TemplateManager() {
       newMapping = {
         type: 'field',
         value: 'first_name',
-        fallback: 'Customer',
+        fallback: NO_NAME_FALLBACK,
         label: 'First Name',
       };
       sample = 'Rahul';
@@ -1284,7 +1285,7 @@ export function TemplateManager() {
                                         value: val,
                                         fallback:
                                           val === 'name' || val === 'first_name'
-                                            ? 'Customer'
+                                            ? NO_NAME_FALLBACK
                                             : '',
                                       },
                                     },

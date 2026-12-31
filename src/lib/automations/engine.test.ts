@@ -789,6 +789,6 @@ describe("customer name variable", () => {
   });
 
   it("never sends a phone number as the name", async () => {
-    expect(await run("send_template", "+919876543210", {})).toEqual(["Customer", "Customer"]);
+    expect(await run("send_template", "+919876543210", {})).toEqual(["Sir/Ma'am", "Sir/Ma'am"]);
   });
 });

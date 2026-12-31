@@ -9,7 +9,7 @@ import {
 } from '@/lib/broadcast-retry';
 import { normalizeKey } from '@/lib/contacts/dedupe';
 import { fetchAllRows, fetchInChunks } from '@/lib/supabase/fetch-all';
-import { NO_NAME_FALLBACK, realName } from '@/lib/contacts/real-name';
+import { nameFallback, realName } from '@/lib/contacts/real-name';
 import { WAHA_DISCONNECTED_CODE } from '@/lib/waha/session-codes';
 import { BroadcastRecipient, Contact, MessageTemplate } from '@/types';
 import {
@@ -161,7 +161,7 @@ export function resolveVariables(
       // WhatsApp rejects an empty variable, so a missing name always needs
       // some word even when no fallback was typed.
       const isName = v.value === 'name' || v.value === 'first_name';
-      return v.fallback?.trim() || (isName ? NO_NAME_FALLBACK : '');
+      return isName ? nameFallback(v.fallback) : (v.fallback?.trim() ?? '');
     }
 
     // custom_field

@@ -8,6 +8,7 @@
  */
 const PLACEHOLDER_NAMES = new Set([
   'customer',
+  "sir/ma'am",
   'webhook lead',
   'test ping',
   'unknown',
@@ -18,7 +19,7 @@ const PLACEHOLDER_NAMES = new Set([
 ]);
 
 /** Last-resort word when nobody knows the customer's name. */
-export const NO_NAME_FALLBACK = 'Customer';
+export const NO_NAME_FALLBACK = "Sir/Ma'am";
 
 /** The trimmed name, or '' when the value is not a real name. */
 export function realName(value: unknown): string {
@@ -28,6 +29,16 @@ export function realName(value: unknown): string {
   // No letter in any script: a phone number, "-", "." and the like.
   if (!/\p{L}/u.test(name)) return '';
   return name;
+}
+
+/**
+ * The word to use for a contact without a name. "Customer" was the old
+ * automatic default and is still saved on many templates; it counts as
+ * "nothing chosen". Any other word the user typed is kept.
+ */
+export function nameFallback(typed?: string | null): string {
+  const word = typed?.trim() ?? '';
+  return !word || word.toLowerCase() === 'customer' ? NO_NAME_FALLBACK : word;
 }
 
 /** The first real name among the candidates, or ''. */

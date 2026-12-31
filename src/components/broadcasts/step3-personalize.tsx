@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { realName } from '@/lib/contacts/real-name';
+import { NO_NAME_FALLBACK, nameFallback, realName } from '@/lib/contacts/real-name';
 import { createClient } from '@/lib/supabase/client';
 import { Contact, CustomField, MessageTemplate } from '@/types';
 import { NameFallbackNotice } from '@/components/broadcasts/name-fallback-notice';
@@ -196,7 +196,11 @@ export function Step3Personalize({
         defaults[key] = {
           type: conf.type as VariableType,
           value: conf.value,
-          fallback: conf.fallback,
+          fallback:
+            conf.type === 'field' &&
+            (conf.value === 'name' || conf.value === 'first_name')
+              ? nameFallback(conf.fallback)
+              : conf.fallback,
           dateFormat: conf.dateFormat,
         };
       }
@@ -748,7 +752,7 @@ export function Step3Personalize({
                             value: val || '',
                             fallback:
                               val === 'name' || val === 'first_name'
-                                ? 'Customer'
+                                ? NO_NAME_FALLBACK
                                 : '',
                           })
                         }

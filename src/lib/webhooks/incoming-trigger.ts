@@ -6,7 +6,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { WebhookTrigger } from '@/types';
-import { pickRealName, realName } from '@/lib/contacts/real-name';
+import { NO_NAME_FALLBACK, pickRealName, realName } from '@/lib/contacts/real-name';
 import { resolveConversationByPhone } from '@/lib/whatsapp/resolve-conversation';
 import {
   sendMessageToConversation,
@@ -1301,7 +1301,7 @@ export function extractTemplateVariables(
 
     // Ensure non-empty string so Meta template send never fails on missing/empty parameter
     if (!val || val.trim().length === 0) {
-      val = fallbackName || 'Customer';
+      val = fallbackName || NO_NAME_FALLBACK;
     }
 
     mappedValues[mappingKey] = val;

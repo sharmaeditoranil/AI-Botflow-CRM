@@ -10,6 +10,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog';
+import { NO_NAME_FALLBACK } from '@/lib/contacts/real-name';
 import { NameFallbackNotice } from '@/components/broadcasts/name-fallback-notice';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -95,7 +96,7 @@ export function TemplateDataMappingDialog({
           current[key] = {
             type: 'field',
             value: 'name',
-            fallback: 'Customer',
+            fallback: NO_NAME_FALLBACK,
             label: 'Full Name',
           };
         } else {
@@ -110,7 +111,7 @@ export function TemplateDataMappingDialog({
       current['header'] = {
         type: 'field',
         value: 'name',
-        fallback: 'Customer',
+        fallback: NO_NAME_FALLBACK,
         label: 'Header Name',
       };
     }
